@@ -116,6 +116,7 @@ async function main() {
       'queueQuestionText',
       'replayPage',
       'showQuestionText',
+      'syncSharing',
     ],
     'fullBoard exposes the page methods and preserves question transfer'
   );

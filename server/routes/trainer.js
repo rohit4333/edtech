@@ -155,6 +155,7 @@ async function sendPayout(req, res, period) {
   }
   const context = await payoutContext();
   context.continuityRewards = await continuityRewardService.listRewardsForUser(req.user, period);
+  context.founderPenalties = await payoutService.loadFounderPenalties(req.user);
   const sessions = await sessionsFor(req.user);
   context.slotPay = await slotService.unutilisedPayForPeriod(req.user, sessions, period);
 

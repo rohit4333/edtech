@@ -2171,6 +2171,10 @@
       });
   }
 
+  function syncSharing(shared) {
+    return setSharing(Boolean(shared), false, false);
+  }
+
   window.MathifyFullBoard = {
     showQuestionText: showQuestionText,
     pushQuestion: showQuestionText,
@@ -2180,6 +2184,8 @@
     isSharing: function () {
       return sharing;
     },
+    /* Mirror the server-owned share flag without calling shareBoard again. */
+    syncSharing: syncSharing,
     isOpen: function () {
       return !overlay.hidden;
     },
@@ -2286,13 +2292,15 @@
     shareBtn.setAttribute('title', sharing ? 'Stop sharing with student' : 'Share with student');
   }
 
-  function setSharing(next, announce) {
+  function setSharing(next, announce, persist) {
     if (!trainer || sharing === next) return Promise.resolve();
     sharing = next;
     if (!sharing) hideTrainerPointer();
     syncShareButton();
+    /* Server events mirror state; only a direct board control writes it back,
+       so the front desk and full board share one authority without a loop. */
     var state =
-      api && typeof api.shareBoard === 'function' && sessionId
+      persist !== false && api && typeof api.shareBoard === 'function' && sessionId
         ? api.shareBoard(sessionId, sharing)
         : Promise.resolve();
     return state
@@ -2589,7 +2597,11 @@
           since = event.seq;
           if (event.event === 'board.shared') {
             var shared = Boolean(event.payload && event.payload.shared);
-            if (!trainer) {
+            if (trainer) {
+              /* The front desk may have changed it; keep this chip and push()
+                 guard on the same server-owned value. */
+              syncSharing(shared);
+            } else {
               document.body.classList.toggle('board-shared', shared);
               if (shared) open();
               else close();

@@ -183,12 +183,14 @@ function createServer(options) {
     const trainers = array(await store.listUsers());
     const attendance = array(await store.listAttendance());
     const continuityRewards = await continuityRewardService.listRewardsForUser(trainer, period);
+    const founderPenalties = await payoutService.loadFounderPenalties(trainer, store);
 
     const payout = payoutService.buildPayout(trainer, sessions, period, activePolicy, {
       trainers: trainers,
       allSessions: allSessions,
       attendance: attendance,
       continuityRewards: continuityRewards,
+      founderPenalties: founderPenalties,
       provenance: dataSource,
       asOf: asOf,
     });

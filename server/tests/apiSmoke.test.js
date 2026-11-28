@@ -724,10 +724,34 @@ async function main() {
     const studentPayout = await request('GET', '/api/trainer/payouts/2026-11', undefined, student);
     assert.strictEqual(studentPayout.status, 403);
 
+    const smokePenalty = await request(
+      'POST',
+      '/api/admin/people/' + trainerLogin.body.user.id + '/penalties',
+      { amount: 250, reason: 'Trainer statement reason smoke' },
+      founder
+    );
+    assert.strictEqual(smokePenalty.status, 200);
+
     const payout = await request('GET', '/api/trainer/payouts/2026-11', undefined, trainer);
     assert.strictEqual(payout.status, 200);
     assert.strictEqual(typeof payout.body.payout.amount.value, 'number');
     assert.strictEqual(payout.body.payout.amount.currency, 'INR');
+    assert.ok(
+      payout.body.payout.founderPenalties.entries.some(function (row) {
+        return row.reason === 'Trainer statement reason smoke';
+      }),
+      'the trainer route shows the dated founder penalty reason in live-shaped data'
+    );
+    assert.ok(
+      payout.body.payout.amount.note.indexOf('Trainer statement reason smoke') !== -1,
+      'the trainer route names the founder reason in the amount note'
+    );
+    await request(
+      'POST',
+      '/api/admin/penalties/' + smokePenalty.body.penalty.id + '/revoke',
+      {},
+      founder
+    );
     const payoutRewards = payout.body.payout.continuityRewards;
     assert.ok(payoutRewards && typeof payoutRewards === 'object');
     assert.strictEqual(payoutRewards.currency, 'INR');

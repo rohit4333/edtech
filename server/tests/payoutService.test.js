@@ -1,4 +1,5 @@
 const assert = require('assert');
+const db = require('../db');
 const payout = require('../services/payoutService');
 const sessionTiming = require('../services/sessionTimingService');
 
@@ -527,4 +528,51 @@ function keysMatching(value, pattern, found) {
 }
 assert.deepStrictEqual(keysMatching(finedStatement, /revoke|revocation/i, []), []);
 
-console.log('payoutService: all assertions passed');
+/* The live adapter returns a Promise. A trainer statement and the founder MCP
+   snapshot must still carry the dated founder reason. */
+async function verifyLivePenaltyLoader() {
+  const original = db.listFounderPenalties;
+  db.listFounderPenalties = function () {
+    return Promise.resolve([
+      {
+        id: 'pen_live_1',
+        trainerId: 'tg',
+        targetRole: 'trainer',
+        amount: 250,
+        createdAt: '2026-11-15T09:00:00.000Z',
+        reason: 'Live-mode dated founder decision',
+        status: 'applied',
+      },
+    ]);
+  };
+  try {
+    const rows = await payout.loadFounderPenalties({ id: 'tg' });
+    assert.strictEqual(rows.length, 1);
+    const statement = payout.buildPayout(
+      gratitudeUser,
+      [],
+      '2026-11',
+      policy,
+      Object.assign({}, gratitudeContext, { founderPenalties: rows })
+    );
+    assert.strictEqual(statement.amount.breakdown.founderPenalties, 250);
+    assert.strictEqual(statement.founderPenalties.value, 250);
+    assert.strictEqual(statement.founderPenalties.entries.length, 1);
+    assert.strictEqual(
+      statement.founderPenalties.entries[0].reason,
+      'Live-mode dated founder decision'
+    );
+    assert.ok(statement.amount.note.indexOf('Live-mode dated founder decision') !== -1);
+  } finally {
+    db.listFounderPenalties = original;
+  }
+}
+
+verifyLivePenaltyLoader()
+  .then(function () {
+    console.log('payoutService: all assertions passed');
+  })
+  .catch(function (error) {
+    console.error(error && error.stack ? error.stack : error);
+    process.exitCode = 1;
+  });

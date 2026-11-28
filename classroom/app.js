@@ -1379,6 +1379,10 @@
     if (engagement && typeof engagement.setScreenSharing === 'function') {
       engagement.setScreenSharing(sharing);
     }
+    /* The full board is the same shared surface. Mirror the server-owned flag
+       so its chip, push guard and close hand-off cannot disagree with this desk. */
+    var board = window.MathifyFullBoard;
+    if (board && typeof board.syncSharing === 'function') board.syncSharing(sharing);
   }
 
   shareBtn &&

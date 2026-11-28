@@ -7,6 +7,7 @@
 
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -72,6 +73,9 @@ const suites = [
   'tests/batchRenewalMail.test.js',
   'tests/subjectExpansion.test.js',
   'tests/plannerAgent.test.js',
+  'tests/lmsClientContract.test.js',
+  'tests/lmsPlannerAccess.test.js',
+  'tests/plannerRead.test.js',
   'tests/studentDoubtQuota.test.js',
   'tests/unifiedApp.test.js',
   'tests/cameraConnect.test.js',
@@ -82,6 +86,22 @@ const suites = [
 ];
 
 const root = __dirname + path.sep + '..';
+
+/* A test file must never silently sit outside the deterministic gate. Fail
+   loudly on a new/unregistered suite or a stale list entry. */
+const testsDir = path.join(root, 'tests');
+const onDisk = fs
+  .readdirSync(testsDir)
+  .filter((file) => file.endsWith('.test.js'))
+  .sort();
+const registered = suites.map((suite) => path.basename(suite)).sort();
+const missing = onDisk.filter((file) => !registered.includes(file));
+const stale = registered.filter((file) => !onDisk.includes(file));
+if (missing.length || stale.length) {
+  if (missing.length) console.error('Unregistered test suites: ' + missing.join(', '));
+  if (stale.length) console.error('Missing test suites in runner: ' + stale.join(', '));
+  process.exit(1);
+}
 
 for (const suite of suites) {
   const result = spawnSync(process.execPath, [suite], {

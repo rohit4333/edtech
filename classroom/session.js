@@ -563,6 +563,8 @@
      event onto the Off/On chip, and starts honestly Off. */
   function setFrontBoardShareState(shared) {
     var on = shared === true;
+    var board = window.MathifyFullBoard;
+    if (board && typeof board.syncSharing === 'function') board.syncSharing(on);
     if (!shareBoardBtn) return;
     shareBoardBtn.classList.toggle('is-on', on);
     shareBoardBtn.setAttribute('aria-pressed', String(on));

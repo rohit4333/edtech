@@ -255,6 +255,52 @@ async function main() {
   equal(point.up, point.daily + 500, 'the chart up value includes the reward');
   equal(point.index, point.net, 'the chart index starts from the first net entry');
 
+  /* A transient write failure after the session claim must not strand the
+     block: the service releases every partial fact so the signed retry works. */
+  const failTrainer = 'usr_cr_trainer_fail_' + seed;
+  const failStudent = 'usr_cr_student_fail_' + seed;
+  const failPair = service.pairKey(failTrainer, failStudent);
+  for (let index = 1; index <= 8; index += 1) {
+    await service.creditForSessionStart(
+      sessionFor(failTrainer, failStudent, 'fail', index),
+      atFor(index)
+    );
+  }
+  const failedSession = sessionFor(failTrainer, failStudent, 'fail', 9);
+  const originalPutRecord = db.putRecord;
+  let failNextPairWrite = true;
+  db.putRecord = function (collection, recordKey, value) {
+    if (failNextPairWrite && collection === service.COLLECTIONS.pairState) {
+      failNextPairWrite = false;
+      throw new Error('transient pair write failure');
+    }
+    return originalPutRecord(collection, recordKey, value);
+  };
+  let thrown = null;
+  try {
+    await service.creditForSessionStart(failedSession, atFor(9));
+  } catch (error) {
+    thrown = error;
+  }
+  db.putRecord = originalPutRecord;
+  ok(
+    Boolean(thrown && /transient pair write/.test(thrown.message)),
+    'the transient failure is surfaced'
+  );
+  equal(
+    db.getRecord(service.COLLECTIONS.pairState, failPair).count,
+    8,
+    'the pair ordinal is restored after a failed write'
+  );
+  ok(
+    !db.getRecord(service.COLLECTIONS.sessionStarts, failedSession.id),
+    'the session-start claim is released after a failed write'
+  );
+  const recovered = await service.creditForSessionStart(failedSession, atFor(9));
+  equal(recovered.credited, true, 'the replayed ninth start credits after recovery');
+  equal(recovered.ordinal, 9, 'the replay keeps the true ninth ordinal');
+  equal(recovered.reward.amount, 500, 'the replay credits exactly the fixed reward');
+
   console.log('continuityReward: ' + checks + ' assertions passed');
 }
 

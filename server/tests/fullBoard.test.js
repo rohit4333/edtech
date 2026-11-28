@@ -475,6 +475,19 @@ async function main() {
 
     const fullBoardJs = readAsset('shared/fullBoard.js');
     ok(
+      /function setSharing\(next,\s*announce,\s*persist\)/.test(fullBoardJs) &&
+        /function syncSharing\(shared\)[\s\S]{0,160}setSharing\(Boolean\(shared\),\s*false,\s*false\)/.test(
+          fullBoardJs
+        ) &&
+        /syncSharing:\s*syncSharing/.test(fullBoardJs) &&
+        /event\.event === 'board\.shared'[\s\S]{0,220}if \(trainer\)[\s\S]{0,160}syncSharing\(shared\)/.test(
+          fullBoardJs
+        ) &&
+        classroomApp.indexOf('board.syncSharing(sharing)') !== -1 &&
+        sessionJs.indexOf('board.syncSharing(on)') !== -1,
+      'the front desk and full board mirror one server-owned share flag without a write loop'
+    );
+    ok(
       tokens.indexOf('--board-cursor-pen:') !== -1 &&
         tokens.indexOf('--board-cursor-highlighter:') !== -1 &&
         tokens.indexOf('--board-cursor-eraser:') !== -1 &&

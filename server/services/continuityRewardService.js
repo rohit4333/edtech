@@ -81,6 +81,8 @@ async function creditForSessionStart(session, at) {
   const trainerId = String(session.trainerId);
   const studentId = String(session.studentId);
   const stamp = stampAt(at);
+  const key = pairKey(trainerId, studentId);
+  const previousState = await db.getRecord(COLLECTIONS.pairState, key);
 
   const claim = await db.insertRecordOnce(COLLECTIONS.sessionStarts, sessionId, {
     id: sessionId,
@@ -92,11 +94,11 @@ async function creditForSessionStart(session, at) {
 
   if (!claim || claim.claimed !== true) {
     const claimed = (claim && claim.data) || null;
-    const key = pairKey(
+    const claimedKey = pairKey(
       claimed && present(claimed.trainerId) ? claimed.trainerId : trainerId,
       claimed && present(claimed.studentId) ? claimed.studentId : studentId
     );
-    const state = await db.getRecord(COLLECTIONS.pairState, key);
+    const state = await db.getRecord(COLLECTIONS.pairState, claimedKey);
     return {
       credited: false,
       duplicate: true,
@@ -104,42 +106,66 @@ async function creditForSessionStart(session, at) {
     };
   }
 
-  const key = pairKey(trainerId, studentId);
-  const current = await db.getRecord(COLLECTIONS.pairState, key);
-  const count = countOf(current) + 1;
-  await db.putRecord(COLLECTIONS.pairState, key, {
-    key: key,
-    trainerId: trainerId,
-    studentId: studentId,
-    count: count,
-    updatedAt: stamp,
-  });
+  /* The claim is only final once the ordinal and any reward are written. If a
+     live write fails midway, release every partial fact so LiveKit's retry can
+     replay the same signed room_start without permanently losing the block. */
+  let released = false;
+  async function releaseClaim() {
+    if (released) return;
+    released = true;
+    try {
+      if (previousState) await db.putRecord(COLLECTIONS.pairState, key, previousState);
+      else await db.deleteRecord(COLLECTIONS.pairState, key);
+    } catch (error) {
+      /* Keep the original failure as the reported error. */
+    }
+    try {
+      await db.deleteRecord(COLLECTIONS.sessionStarts, sessionId);
+    } catch (error) {
+      /* The webhook replay claim is released separately by the route. */
+    }
+  }
 
+  const count = countOf(previousState) + 1;
   let block = null;
   let reward = null;
-  if (count > 1 && (count - 1) % INTERVAL === 0) {
-    block = (count - 1) / INTERVAL;
-    const rewardId = key + '|' + block;
-    const row = {
-      id: rewardId,
+  try {
+    await db.putRecord(COLLECTIONS.pairState, key, {
+      key: key,
       trainerId: trainerId,
       studentId: studentId,
-      sessionId: sessionId,
-      ordinal: count,
-      block: block,
-      amount: AMOUNT,
-      currency: CURRENCY,
-      creditedAt: stamp,
-      date: stamp.slice(0, 10),
-      createdAt: stamp,
-    };
-    /* The strict insert is the last guard: even a retried ordinal cannot
-       produce two ledger rows for one block. */
-    const inserted = await db.insertRecordOnce(COLLECTIONS.rewards, rewardId, row);
-    if (!inserted || inserted.claimed !== true) {
-      return { credited: false, duplicate: true, ordinal: count };
+      count: count,
+      updatedAt: stamp,
+    });
+
+    if (count > 1 && (count - 1) % INTERVAL === 0) {
+      block = (count - 1) / INTERVAL;
+      const rewardId = key + '|' + block;
+      const row = {
+        id: rewardId,
+        trainerId: trainerId,
+        studentId: studentId,
+        sessionId: sessionId,
+        ordinal: count,
+        block: block,
+        amount: AMOUNT,
+        currency: CURRENCY,
+        creditedAt: stamp,
+        date: stamp.slice(0, 10),
+        createdAt: stamp,
+      };
+      /* The strict insert is the last guard: even a retried ordinal cannot
+         produce two ledger rows for one block. */
+      const inserted = await db.insertRecordOnce(COLLECTIONS.rewards, rewardId, row);
+      if (!inserted || inserted.claimed !== true) {
+        await releaseClaim();
+        return { credited: false, duplicate: true, ordinal: countOf(previousState) };
+      }
+      reward = (inserted && inserted.data) || row;
     }
-    reward = (inserted && inserted.data) || row;
+  } catch (error) {
+    await releaseClaim();
+    throw error;
   }
 
   return {

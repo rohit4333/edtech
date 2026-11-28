@@ -193,6 +193,21 @@ function founderPenaltiesFor(user, period, options) {
   return founderPenaltyViews(rows, period);
 }
 
+/* Await the server-owned decisions once at the route boundary and hand the
+   array to buildPayout. Live Supabase reads are async; without this helper the
+   synchronous statement builder silently hid every penalty and its reason. */
+async function loadFounderPenalties(user, adapter) {
+  const id = user && user.id;
+  if (!id) return [];
+  const source = adapter || db;
+  try {
+    const rows = await Promise.resolve(source.listFounderPenalties(String(id)));
+    return Array.isArray(rows) ? rows : [];
+  } catch (error) {
+    return [];
+  }
+}
+
 /* Late-join and completion bands scale, but never increase, the session rate.
    Demos use the same rate, 50-55 stretch and bands as regular classes. The
    stretch only pays while the child is still in the session; without a child,
@@ -985,6 +1000,7 @@ function buildPayout(user, sessions, period, policy, context) {
 module.exports = {
   buildPayout: buildPayout,
   buildDailySeries: buildDailySeries,
+  loadFounderPenalties: loadFounderPenalties,
   rateFor: rateFor,
   sessionHours: sessionHours,
   isNoShow: isNoShow,
