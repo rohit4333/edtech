@@ -19,9 +19,17 @@ assert.strictEqual(webhookLayers.length, 1, 'webhook route is mounted once');
 const handler = webhookLayers[0].route.stack[0].handle;
 
 const DB_METHODS = [
-  'findPayment', 'findRazorpayOrder', 'findRazorpayOrderByReceipt', 'findUserById',
-  'claimPayment', 'releasePayment', 'creditOrderIfCreated', 'uncreditOrderIfCredited',
-  'recordPayment', 'addSessions', 'saveRazorpayOrder'
+  'findPayment',
+  'findRazorpayOrder',
+  'findRazorpayOrderByReceipt',
+  'findUserById',
+  'claimPayment',
+  'releasePayment',
+  'creditOrderIfCreated',
+  'uncreditOrderIfCredited',
+  'recordPayment',
+  'addSessions',
+  'saveRazorpayOrder',
 ];
 const SERVICE_METHODS = ['verifyWebhookSignature', 'capturedPayment'];
 const savedDb = {};
@@ -37,17 +45,17 @@ function freshState() {
       studentId: 'usr_student_001',
       packId: 'monthly_12',
       sessions: 12,
-      amount: 54000,
+      amount: 42000,
       currency: 'SAR',
       receipt: 'receipt_once_1',
-      status: 'created'
+      status: 'created',
     },
     payments: [],
     packs: [],
     publishes: [],
     publishResolved: false,
     uncredits: [],
-    failAddSessionsOnce: false
+    failAddSessionsOnce: false,
   };
 }
 
@@ -58,15 +66,22 @@ function installStubs(state, asyncMode, delay) {
     return function () {
       const value = work.apply(null, arguments);
       if (!asyncMode) return value;
-      if (!delay) return Promise.resolve().then(function () { return value; });
+      if (!delay)
+        return Promise.resolve().then(function () {
+          return value;
+        });
       return new Promise(function (resolve) {
-        setTimeout(function () { resolve(value); }, delay);
+        setTimeout(function () {
+          resolve(value);
+        }, delay);
       });
     };
   }
 
   db.findPayment = wrap(function (id) {
-    const found = state.payments.find(function (payment) { return payment.id === id; });
+    const found = state.payments.find(function (payment) {
+      return payment.id === id;
+    });
     return found ? Object.assign({}, found) : null;
   });
   db.findRazorpayOrder = wrap(function (id) {
@@ -79,13 +94,17 @@ function installStubs(state, asyncMode, delay) {
     return state.user && state.user.id === id ? Object.assign({}, state.user) : null;
   });
   db.claimPayment = wrap(function (payment) {
-    const existing = state.payments.find(function (row) { return row.id === payment.id; });
+    const existing = state.payments.find(function (row) {
+      return row.id === payment.id;
+    });
     if (existing) return { claimed: false, payment: Object.assign({}, existing) };
     state.payments.push(Object.assign({}, payment));
     return { claimed: true, payment: Object.assign({}, payment) };
   });
   db.releasePayment = wrap(function (id) {
-    const index = state.payments.findIndex(function (row) { return row.id === id; });
+    const index = state.payments.findIndex(function (row) {
+      return row.id === id;
+    });
     if (index === -1) return false;
     state.payments.splice(index, 1);
     return true;
@@ -94,7 +113,9 @@ function installStubs(state, asyncMode, delay) {
     if (!state.order || state.order.id !== orderId) return { claimed: false, order: null };
     if (state.order.status === 'credited') return { claimed: false, order: state.order };
     state.order = Object.assign({}, state.order, {
-      status: 'credited', paymentId: paymentId, creditedAt: creditedAt
+      status: 'credited',
+      paymentId: paymentId,
+      creditedAt: creditedAt,
     });
     return { claimed: true, order: Object.assign({}, state.order) };
   });
@@ -121,7 +142,11 @@ function installStubs(state, asyncMode, delay) {
       throw new Error('transient session credit failure');
     }
     const packId = 'pack_' + payment.id;
-    if (state.packs.some(function (pack) { return pack.id === packId; })) {
+    if (
+      state.packs.some(function (pack) {
+        return pack.id === packId;
+      })
+    ) {
       return Object.assign({}, state.user);
     }
     state.user.sessionsRemaining += sessions;
@@ -146,14 +171,17 @@ function installStubs(state, asyncMode, delay) {
 }
 
 function capturedEvent(overrides) {
-  const payment = Object.assign({
-    id: 'pay_once_1',
-    order_id: 'order_once_1',
-    amount: 54000,
-    currency: 'SAR',
-    status: 'captured',
-    captured_at: 1760000000
-  }, (overrides && overrides.payment) || {});
+  const payment = Object.assign(
+    {
+      id: 'pay_once_1',
+      order_id: 'order_once_1',
+      amount: 42000,
+      currency: 'SAR',
+      status: 'captured',
+      captured_at: 1760000000,
+    },
+    (overrides && overrides.payment) || {}
+  );
   return { event: 'payment.captured', payload: { payment: { entity: payment } } };
 }
 
@@ -162,8 +190,8 @@ function signedRequest(event, secret) {
   return {
     body: body,
     headers: {
-      'x-razorpay-signature': crypto.createHmac('sha256', secret).update(body).digest('hex')
-    }
+      'x-razorpay-signature': crypto.createHmac('sha256', secret).update(body).digest('hex'),
+    },
   };
 }
 
@@ -171,8 +199,14 @@ function response() {
   const capture = { status: 200, body: null };
   return {
     capture: capture,
-    status: function (code) { capture.status = code; return this; },
-    json: function (body) { capture.body = body; return this; }
+    status: function (code) {
+      capture.status = code;
+      return this;
+    },
+    json: function (body) {
+      capture.body = body;
+      return this;
+    },
   };
 }
 
@@ -182,11 +216,13 @@ function response() {
 async function assertConcurrentPackCredits() {
   const originalFetch = global.fetch;
   const savedSupabase = Object.assign({}, config.supabase);
-  const records = [{
-    collection: 'users',
-    key: 'usr_student_001',
-    data: { id: 'usr_student_001', sessionsRemaining: 9 }
-  }];
+  const records = [
+    {
+      collection: 'users',
+      key: 'usr_student_001',
+      data: { id: 'usr_student_001', sessionsRemaining: 9 },
+    },
+  ];
 
   function eq(params, name) {
     const value = params.get(name);
@@ -207,48 +243,89 @@ async function assertConcurrentPackCredits() {
     if (method === 'POST' && parsed.pathname === '/rest/v1/mathify_records') {
       const incoming = Array.isArray(body) ? body : [body];
       for (const row of incoming) {
-        if (records.some(function (item) {
-          return item.collection === row.collection && item.key === row.key;
-        })) {
+        if (
+          records.some(function (item) {
+            return item.collection === row.collection && item.key === row.key;
+          })
+        ) {
           return {
             ok: false,
             status: 409,
             text: async function () {
               return JSON.stringify({
-                code: '23505', message: 'duplicate key value violates unique constraint'
+                code: '23505',
+                message: 'duplicate key value violates unique constraint',
               });
-            }
+            },
           };
         }
         records.push({ collection: row.collection, key: row.key, data: row.data });
       }
-      return { ok: true, status: 201, text: async function () { return ''; } };
+      return {
+        ok: true,
+        status: 201,
+        text: async function () {
+          return '';
+        },
+      };
     }
 
     const matches = function (row) {
       if (collection !== null && row.collection !== collection) return false;
       if (key !== null && row.key !== key) return false;
-      if (expectedBalance !== null && String(row.data.sessionsRemaining) !== expectedBalance) return false;
+      if (expectedBalance !== null && String(row.data.sessionsRemaining) !== expectedBalance)
+        return false;
       return true;
     };
     const asRows = function (rows) {
-      return JSON.stringify(rows.map(function (row) { return { data: row.data }; }));
+      return JSON.stringify(
+        rows.map(function (row) {
+          return { data: row.data };
+        })
+      );
     };
 
     if (method === 'GET') {
-      return { ok: true, status: 200, text: async function () { return asRows(records.filter(matches)); } };
+      return {
+        ok: true,
+        status: 200,
+        text: async function () {
+          return asRows(records.filter(matches));
+        },
+      };
     }
     if (method === 'PATCH') {
       const rows = records.filter(matches);
-      if (!rows.length) return { ok: true, status: 200, text: async function () { return '[]'; } };
-      rows.forEach(function (row) { row.data = body.data; });
-      return { ok: true, status: 200, text: async function () { return asRows(rows); } };
+      if (!rows.length)
+        return {
+          ok: true,
+          status: 200,
+          text: async function () {
+            return '[]';
+          },
+        };
+      rows.forEach(function (row) {
+        row.data = body.data;
+      });
+      return {
+        ok: true,
+        status: 200,
+        text: async function () {
+          return asRows(rows);
+        },
+      };
     }
     if (method === 'DELETE') {
       for (let index = records.length - 1; index >= 0; index -= 1) {
         if (matches(records[index])) records.splice(index, 1);
       }
-      return { ok: true, status: 204, text: async function () { return ''; } };
+      return {
+        ok: true,
+        status: 204,
+        text: async function () {
+          return '';
+        },
+      };
     }
     throw new Error('unexpected stub request ' + method + ' ' + String(url));
   };
@@ -259,14 +336,19 @@ async function assertConcurrentPackCredits() {
   try {
     await Promise.all([
       supabase.addSessions('usr_student_001', 12, { id: 'pay_distinct_a' }),
-      supabase.addSessions('usr_student_001', 12, { id: 'pay_distinct_b' })
+      supabase.addSessions('usr_student_001', 12, { id: 'pay_distinct_b' }),
     ]);
     const user = records.find(function (row) {
       return row.collection === 'users' && row.key === 'usr_student_001';
     });
-    const packs = records.filter(function (row) { return row.collection === 'packs'; });
-    assert.strictEqual(user.data.sessionsRemaining, 33,
-      'two distinct concurrent payments both add their 12 sessions');
+    const packs = records.filter(function (row) {
+      return row.collection === 'packs';
+    });
+    assert.strictEqual(
+      user.data.sessionsRemaining,
+      33,
+      'two distinct concurrent payments both add their 12 sessions'
+    );
     assert.strictEqual(packs.length, 2, 'both distinct pack claims are present');
 
     await supabase.addSessions('usr_student_001', 12, { id: 'pay_distinct_a' });
@@ -274,13 +356,19 @@ async function assertConcurrentPackCredits() {
     assert.strictEqual(packs.length, 2, 'same-payment replay issues no extra pack');
   } finally {
     global.fetch = originalFetch;
-    Object.keys(savedSupabase).forEach(function (key) { config.supabase[key] = savedSupabase[key]; });
+    Object.keys(savedSupabase).forEach(function (key) {
+      config.supabase[key] = savedSupabase[key];
+    });
   }
 }
 
 async function main() {
-  DB_METHODS.forEach(function (name) { savedDb[name] = db[name]; });
-  SERVICE_METHODS.forEach(function (name) { savedService[name] = service[name]; });
+  DB_METHODS.forEach(function (name) {
+    savedDb[name] = db[name];
+  });
+  SERVICE_METHODS.forEach(function (name) {
+    savedService[name] = service[name];
+  });
   process.env.RAZORPAY_WEBHOOK_SECRET = SECRET;
 
   try {
@@ -314,14 +402,22 @@ async function main() {
     const concurrent = await Promise.all([
       handler(request, response()),
       handler(request, response()),
-      handler(request, response())
+      handler(request, response()),
     ]);
-    assert.strictEqual(concurrent.filter(function (call) {
-      return call.capture.body.credited === true;
-    }).length, 1, 'exactly one concurrent duplicate credits');
-    assert.strictEqual(concurrent.filter(function (call) {
-      return call.capture.body.reason === 'ALREADY_CREDITED';
-    }).length, 2, 'the other concurrent duplicates are acknowledged as replays');
+    assert.strictEqual(
+      concurrent.filter(function (call) {
+        return call.capture.body.credited === true;
+      }).length,
+      1,
+      'exactly one concurrent duplicate credits'
+    );
+    assert.strictEqual(
+      concurrent.filter(function (call) {
+        return call.capture.body.reason === 'ALREADY_CREDITED';
+      }).length,
+      2,
+      'the other concurrent duplicates are acknowledged as replays'
+    );
     assert.strictEqual(state.user.sessionsRemaining, 21, 'concurrent calls add 12 sessions once');
     assert.strictEqual(state.packs.length, 1, 'concurrent calls create one pack');
     assert.strictEqual(state.payments.length, 1, 'concurrent calls claim one payment');
@@ -346,10 +442,13 @@ async function main() {
     state = freshState();
     installStubs(state, false);
     call = response();
-    await handler({
-      body: Buffer.from(JSON.stringify(capturedEvent())),
-      headers: { 'x-razorpay-signature': 'not-the-right-signature' }
-    }, call);
+    await handler(
+      {
+        body: Buffer.from(JSON.stringify(capturedEvent())),
+        headers: { 'x-razorpay-signature': 'not-the-right-signature' },
+      },
+      call
+    );
     assert.strictEqual(call.capture.status, 401, 'bad signature returns 401');
     assert.strictEqual(call.capture.body.error, 'INVALID_SIGNATURE', 'bad signature is named');
     assert.strictEqual(state.user.sessionsRemaining, 9, 'bad signature does not credit');
@@ -390,15 +489,22 @@ async function main() {
     assert.strictEqual(state.packs.length, 1, 'retry issues exactly one pack');
     call = response();
     await handler(request, call);
-    assert.strictEqual(call.capture.body.reason, 'ALREADY_CREDITED',
-      'same-payment replay after retry is still ignored');
+    assert.strictEqual(
+      call.capture.body.reason,
+      'ALREADY_CREDITED',
+      'same-payment replay after retry is still ignored'
+    );
 
     await assertConcurrentPackCredits();
 
     console.log('razorpayWebhook: all exactly-once assertions passed');
   } finally {
-    DB_METHODS.forEach(function (name) { db[name] = savedDb[name]; });
-    SERVICE_METHODS.forEach(function (name) { service[name] = savedService[name]; });
+    DB_METHODS.forEach(function (name) {
+      db[name] = savedDb[name];
+    });
+    SERVICE_METHODS.forEach(function (name) {
+      service[name] = savedService[name];
+    });
     realtime.publish = savedRealtimePublish;
     if (savedSecret === undefined) delete process.env.RAZORPAY_WEBHOOK_SECRET;
     else process.env.RAZORPAY_WEBHOOK_SECRET = savedSecret;

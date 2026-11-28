@@ -6,8 +6,8 @@ const MONTHLY_PACK = Object.freeze({
   id: 'monthly_12',
   label: 'Monthly pack · 12 sessions',
   sessions: 12,
-  amount: 54000,
-  currency: 'SAR'
+  amount: 42000,
+  currency: 'SAR',
 });
 
 function client() {
@@ -27,8 +27,14 @@ function client() {
 function monthlyPackReceipt(studentId, now) {
   const stamp = Number(now) || Date.now();
   const bucket = Math.floor(stamp / (10 * 60 * 1000)).toString(36);
-  return 'mathify_' + String(studentId || '').replace(/[^a-zA-Z0-9]/g, '').slice(-12) +
-    '_monthly12_' + bucket;
+  return (
+    'mathify_' +
+    String(studentId || '')
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .slice(-12) +
+    '_monthly12_' +
+    bucket
+  );
 }
 
 async function createMonthlyPackOrder(input) {
@@ -48,8 +54,8 @@ async function createMonthlyPackOrder(input) {
     notes: {
       packId: MONTHLY_PACK.id,
       sessions: String(MONTHLY_PACK.sessions),
-      studentId: studentId
-    }
+      studentId: studentId,
+    },
   });
 
   return {
@@ -59,8 +65,8 @@ async function createMonthlyPackOrder(input) {
       label: MONTHLY_PACK.label,
       sessions: MONTHLY_PACK.sessions,
       amount: MONTHLY_PACK.amount,
-      currency: MONTHLY_PACK.currency
-    }
+      currency: MONTHLY_PACK.currency,
+    },
   };
 }
 
@@ -81,10 +87,8 @@ function verifyWebhookSignature(rawBody, signature) {
 }
 
 function capturedPayment(event) {
-  const payment = event && event.payload && event.payload.payment &&
-    event.payload.payment.entity;
-  const order = event && event.payload && event.payload.order &&
-    event.payload.order.entity;
+  const payment = event && event.payload && event.payload.payment && event.payload.payment.entity;
+  const order = event && event.payload && event.payload.order && event.payload.order.entity;
   if (!payment) return null;
   return {
     id: payment.id,
@@ -92,7 +96,7 @@ function capturedPayment(event) {
     amount: Number(payment.amount),
     currency: String(payment.currency || '').toUpperCase(),
     status: String(payment.status || ''),
-    capturedAt: payment.captured_at ? new Date(payment.captured_at * 1000).toISOString() : null
+    capturedAt: payment.captured_at ? new Date(payment.captured_at * 1000).toISOString() : null,
   };
 }
 
@@ -101,5 +105,5 @@ module.exports = {
   monthlyPackReceipt,
   createMonthlyPackOrder,
   verifyWebhookSignature,
-  capturedPayment
+  capturedPayment,
 };
