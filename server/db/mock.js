@@ -640,6 +640,355 @@ function listRecords(collection) {
   return rows;
 }
 
+/* ---------------------------------------------------------- unified canvas
+   Planner items and quiz attempts mirror the session-shaped records above;
+   whiteboard pages and guide state use the same service-only record collections
+   as the live adapter, so both modes return identical row shapes. */
+function canvasCopy(value) {
+  return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+}
+
+function canvasSession(sessionId) {
+  return (
+    sessions.find(function (session) {
+      return session.id === sessionId;
+    }) || null
+  );
+}
+
+function canvasValue(camel, snake) {
+  return camel !== undefined ? camel : snake !== undefined ? snake : null;
+}
+
+function plannerRow(item, sessionId, index) {
+  const source = item || {};
+  const completed =
+    source.isCompleted !== undefined
+      ? Boolean(source.isCompleted)
+      : source.is_completed !== undefined
+        ? Boolean(source.is_completed)
+        : Boolean(source.done);
+  const conceptName = canvasValue(source.conceptName, source.concept_name);
+  const narration = canvasValue(source.trainerNarration, source.trainer_narration);
+  const action = canvasValue(source.suggestedAction, source.suggested_action);
+  return {
+    id: source.id || null,
+    sessionId: sessionId,
+    session_id: sessionId,
+    label: source.label || '',
+    position: Number.isInteger(source.position) ? source.position : index,
+    done: completed,
+    isCompleted: completed,
+    is_completed: completed,
+    conceptName: conceptName,
+    concept_name: conceptName,
+    trainerNarration: narration,
+    trainer_narration: narration,
+    suggestedAction: action,
+    suggested_action: action,
+  };
+}
+
+function applyPlannerPatch(item, patch) {
+  const next = Object.assign({}, item || {});
+  const input = canvasCopy(patch) || {};
+  if (input.label !== undefined) next.label = String(input.label);
+  if (input.position !== undefined) {
+    const parsed = Number(input.position);
+    if (Number.isFinite(parsed)) next.position = parsed;
+  }
+  if (input.conceptName !== undefined || input.concept_name !== undefined) {
+    next.conceptName = canvasValue(input.conceptName, input.concept_name);
+    next.concept_name = next.conceptName;
+  }
+  if (input.trainerNarration !== undefined || input.trainer_narration !== undefined) {
+    next.trainerNarration = canvasValue(input.trainerNarration, input.trainer_narration);
+    next.trainer_narration = next.trainerNarration;
+  }
+  if (input.suggestedAction !== undefined || input.suggested_action !== undefined) {
+    next.suggestedAction = canvasValue(input.suggestedAction, input.suggested_action);
+    next.suggested_action = next.suggestedAction;
+  }
+  const completed =
+    input.isCompleted !== undefined
+      ? input.isCompleted
+      : input.is_completed !== undefined
+        ? input.is_completed
+        : input.done;
+  if (completed !== undefined) {
+    next.isCompleted = Boolean(completed);
+    next.is_completed = next.isCompleted;
+    next.done = next.isCompleted;
+  }
+  return next;
+}
+
+function plannerLocation(id) {
+  const key = String(id || '');
+  for (let index = 0; index < sessions.length; index += 1) {
+    const planner = Array.isArray(sessions[index].planner) ? sessions[index].planner : [];
+    const found = planner.findIndex(function (item) {
+      return String(item && item.id) === key;
+    });
+    if (found !== -1) {
+      return { session: sessions[index], index: found, item: planner[found] };
+    }
+  }
+  return null;
+}
+
+function listPlannerItems(sessionId) {
+  const key = String(sessionId || '');
+  const session = canvasSession(sessionId);
+  const rows = [];
+  const seen = new Set();
+  if (session && Array.isArray(session.planner)) {
+    session.planner.forEach(function (item, index) {
+      const row = plannerRow(item, session.id, index);
+      if (row.id) seen.add(String(row.id));
+      rows.push(row);
+    });
+  }
+  listRecords('planner_items').forEach(function (item) {
+    const owner = String(item.sessionId || item.session_id || '');
+    if (owner !== key || seen.has(String(item.id))) return;
+    rows.push(plannerRow(item, owner, rows.length));
+  });
+  rows.sort(function (left, right) {
+    return left.position - right.position || String(left.id).localeCompare(String(right.id));
+  });
+  return canvasCopy(rows);
+}
+
+function findPlannerItem(id) {
+  const located = plannerLocation(id);
+  if (located) return plannerRow(located.item, located.session.id, located.index);
+  const stored = getRecord('planner_items', String(id || ''));
+  return stored ? plannerRow(stored, stored.sessionId || stored.session_id, 0) : null;
+}
+
+function updatePlannerItem(id, patch) {
+  const key = String(id || '');
+  const located = plannerLocation(key);
+  if (located) {
+    const next = applyPlannerPatch(located.item, patch);
+    located.session.planner[located.index] = next;
+    return plannerRow(next, located.session.id, located.index);
+  }
+  const stored = getRecord('planner_items', key);
+  if (!stored) return null;
+  const next = applyPlannerPatch(stored, patch);
+  putRecord('planner_items', key, next);
+  return plannerRow(next, next.sessionId || next.session_id, 0);
+}
+
+function attemptRow(attempt) {
+  const source = attempt || {};
+  const created =
+    source.createdAt !== undefined
+      ? source.createdAt
+      : source.created_at !== undefined
+        ? source.created_at
+        : source.at;
+  const conceptId = canvasValue(source.conceptId, source.concept_id);
+  const questionId = canvasValue(source.questionId, source.question_id);
+  const studentId = canvasValue(source.studentId, source.student_id);
+  const optionIndex = canvasValue(source.optionIndex, source.option_index);
+  return {
+    id: source.id || null,
+    questionId: questionId,
+    question_id: questionId,
+    studentId: studentId,
+    student_id: studentId,
+    optionIndex: optionIndex,
+    option_index: optionIndex,
+    correct: Boolean(source.correct),
+    conceptId: conceptId,
+    concept_id: conceptId,
+    createdAt: created || null,
+    created_at: created || null,
+    at: created || null,
+  };
+}
+
+function applyAttemptPatch(attempt, patch) {
+  const next = Object.assign({}, attempt || {});
+  const input = canvasCopy(patch) || {};
+  if (input.conceptId !== undefined || input.concept_id !== undefined) {
+    next.conceptId = canvasValue(input.conceptId, input.concept_id);
+    next.concept_id = next.conceptId;
+  }
+  if (input.optionIndex !== undefined || input.option_index !== undefined) {
+    next.optionIndex = canvasValue(input.optionIndex, input.option_index);
+    next.option_index = next.optionIndex;
+  }
+  if (input.studentId !== undefined || input.student_id !== undefined) {
+    next.studentId = canvasValue(input.studentId, input.student_id);
+    next.student_id = next.studentId;
+  }
+  if (input.correct !== undefined) next.correct = Boolean(input.correct);
+  const at =
+    input.createdAt !== undefined
+      ? input.createdAt
+      : input.created_at !== undefined
+        ? input.created_at
+        : input.at;
+  if (at !== undefined) {
+    next.createdAt = at;
+    next.created_at = at;
+    next.at = at;
+  }
+  return next;
+}
+
+function attemptLocation(id) {
+  const key = String(id || '');
+  for (let index = 0; index < sessions.length; index += 1) {
+    const quiz = sessions[index].quiz || {};
+    const attempts = Array.isArray(quiz.attempts) ? quiz.attempts : [];
+    const found = attempts.findIndex(function (item) {
+      return String(item && item.id) === key;
+    });
+    if (found !== -1) return { session: sessions[index], index: found, attempt: attempts[found] };
+  }
+  return null;
+}
+
+function findQuizAttempt(id) {
+  const located = attemptLocation(id);
+  if (located) return attemptRow(located.attempt);
+  const stored = getRecord('quiz_attempts', String(id || ''));
+  return stored ? attemptRow(stored) : null;
+}
+
+function updateQuizAttempt(id, patch) {
+  const key = String(id || '');
+  const located = attemptLocation(key);
+  if (located) {
+    const next = applyAttemptPatch(located.attempt, patch);
+    located.session.quiz.attempts[located.index] = next;
+    return attemptRow(next);
+  }
+  const stored = getRecord('quiz_attempts', key);
+  if (!stored) return null;
+  const next = applyAttemptPatch(stored, patch);
+  putRecord('quiz_attempts', key, next);
+  return attemptRow(next);
+}
+
+function whiteboardPages(sessionId) {
+  const stored = getRecord('whiteboard_pages', String(sessionId || ''));
+  if (Array.isArray(stored)) return canvasCopy(stored);
+  const session = canvasSession(sessionId);
+  const pages = session && Array.isArray(session.whiteboardPages) ? session.whiteboardPages : [];
+  return canvasCopy(pages);
+}
+
+function saveWhiteboardPages(sessionId, pages) {
+  const stored = canvasCopy(pages) || [];
+  putRecord('whiteboard_pages', String(sessionId || ''), stored);
+  const session = canvasSession(sessionId);
+  if (session) session.whiteboardPages = canvasCopy(stored);
+  return canvasCopy(stored);
+}
+
+function getWhiteboardPages(sessionId) {
+  return whiteboardPages(sessionId);
+}
+
+function appendWhiteboardPage(sessionId, page) {
+  const pages = whiteboardPages(sessionId);
+  const next = canvasCopy(page) || {};
+  if (!next.id) next.id = 'wpage_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+  if (!Array.isArray(next.strokes)) next.strokes = [];
+  pages.push(next);
+  return saveWhiteboardPages(sessionId, pages);
+}
+
+function appendWhiteboardStrokes(sessionId, pageId, strokes) {
+  const key = String(pageId || '');
+  const pages = whiteboardPages(sessionId);
+  const found = pages.find(function (page) {
+    return String(page && page.id) === key;
+  });
+  if (!found) return null;
+  found.strokes = Array.isArray(found.strokes) ? found.strokes : [];
+  const incoming = Array.isArray(strokes) ? strokes : strokes ? [strokes] : [];
+  incoming.forEach(function (stroke) {
+    found.strokes.push(canvasCopy(stroke));
+  });
+  const saved = saveWhiteboardPages(sessionId, pages);
+  const updated = saved.find(function (page) {
+    return String(page && page.id) === key;
+  });
+  return { pages: saved, page: canvasCopy(updated || found) };
+}
+
+function guideConceptId(item) {
+  return (item && (item.conceptName || item.label || item.id)) || null;
+}
+
+function deriveGuideState(items, override) {
+  const ordered = (items || []).slice().sort(function (left, right) {
+    return left.position - right.position || String(left.id).localeCompare(String(right.id));
+  });
+  const indexBar = ordered.map(function (item, index) {
+    return {
+      id: item.id || null,
+      conceptId: guideConceptId(item),
+      label: item.conceptName || item.label || '',
+      position: Number.isInteger(item.position) ? item.position : index + 1,
+      step: index + 1,
+      completed: Boolean(item.isCompleted),
+      current: false,
+    };
+  });
+  const requested =
+    override && override.currentConceptId !== null && override.currentConceptId !== undefined
+      ? String(override.currentConceptId)
+      : null;
+  let currentIndex = ordered.findIndex(function (item) {
+    return !item.isCompleted;
+  });
+  if (currentIndex === -1 && ordered.length) currentIndex = ordered.length - 1;
+  if (requested) {
+    const found = indexBar.findIndex(function (entry) {
+      return (
+        String(entry.id) === requested ||
+        String(entry.conceptId) === requested ||
+        String(entry.label) === requested
+      );
+    });
+    if (found !== -1) currentIndex = found;
+  }
+  const current = currentIndex >= 0 ? indexBar[currentIndex] : null;
+  if (current) current.current = true;
+  return {
+    currentConceptId: current ? current.conceptId : requested || null,
+    indexBar: indexBar,
+    currentStep: current ? current.step : 0,
+  };
+}
+
+function getGuideState(sessionId) {
+  const stored = getRecord('guide_state', String(sessionId || '')) || {};
+  const session = canvasSession(sessionId);
+  const fromSession =
+    session && session.guideState ? { currentConceptId: session.guideState.currentConceptId } : {};
+  return deriveGuideState(listPlannerItems(sessionId), Object.assign({}, fromSession, stored));
+}
+
+function setGuideState(sessionId, conceptId) {
+  const key = String(sessionId || '');
+  const override = {
+    currentConceptId: conceptId === undefined || conceptId === null ? null : String(conceptId),
+  };
+  putRecord('guide_state', key, override);
+  const session = canvasSession(sessionId);
+  if (session) session.guideState = canvasCopy(override);
+  return deriveGuideState(listPlannerItems(sessionId), override);
+}
+
 module.exports = {
   getRecord: getRecord,
   putRecord: putRecord,
@@ -680,4 +1029,13 @@ module.exports = {
   founderPenaltyDecisions: [],
   passwordResets: [],
   demoPassword: demoPassword,
+  listPlannerItems: listPlannerItems,
+  updatePlannerItem: updatePlannerItem,
+  findQuizAttempt: findQuizAttempt,
+  updateQuizAttempt: updateQuizAttempt,
+  getWhiteboardPages: getWhiteboardPages,
+  appendWhiteboardPage: appendWhiteboardPage,
+  appendWhiteboardStrokes: appendWhiteboardStrokes,
+  getGuideState: getGuideState,
+  setGuideState: setGuideState,
 };

@@ -57,6 +57,7 @@ const suites = [
   'tests/passwordFlow.test.js',
   'tests/adminAudit.test.js',
   'tests/fullBoard.test.js',
+  'tests/unifiedCanvas.test.js',
   'tests/asyncLoginRehash.test.js',
   'tests/alternateAiProviders.test.js',
   'tests/livekitEgress.test.js',

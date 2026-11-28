@@ -698,6 +698,9 @@ svg {
 .deck-offer strong {
   font-weight: 600;
 }
+.deck-offer + .deck-offer {
+  margin-top: 6px;
+}
 .presets {
   display: flex;
   flex-wrap: wrap;

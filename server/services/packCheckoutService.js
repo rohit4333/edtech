@@ -34,17 +34,51 @@ const CLIENT_MONEY_KEYS = [
 ];
 
 function rules() {
+  const fallback = {
+    minSessions: Number(RULES.discountMinSessions) || 8,
+    maxSessions: Number(RULES.discountMaxSessions) || 16,
+    discountPercent: Number(RULES.discountPercent) || 5,
+  };
+  const tiers =
+    Array.isArray(RULES.discountTiers) && RULES.discountTiers.length
+      ? RULES.discountTiers.map(function (tier) {
+          return {
+            minSessions: Number(tier.minSessions),
+            maxSessions: Number(tier.maxSessions),
+            discountPercent: Number(tier.discountPercent),
+          };
+        })
+      : [fallback];
   return {
     currency: RULES.currency || 'SAR',
     pricePerSessionSAR: Number(RULES.pricePerSessionSAR) || 90,
-    minSessions: Number(RULES.minSessions) || 4,
-    maxSessions: Number(RULES.maxSessions) || 100,
-    standardMax: Number(RULES.standardMax) || 39,
+    sessionsPerMonth: Number(RULES.sessionsPerMonth) || 8,
+    multipleOf: Number(RULES.multipleOf) || 8,
+    minSessions: Number(RULES.minSessions) || 8,
+    maxSessions: Number(RULES.maxSessions) || 96,
+    standardMax: Number(RULES.standardMax) || 32,
     bulkMin: Number(RULES.bulkMin) || 40,
-    discountMinSessions: Number(RULES.discountMinSessions) || 41,
-    discountPercent: Number(RULES.discountPercent) || 5,
-    presets: Array.isArray(RULES.presets) ? RULES.presets.slice() : [4, 8, 16, 20],
+    /* Backward-compatible scalars describe the first tier only. */
+    discountMinSessions: fallback.minSessions,
+    discountPercent: fallback.discountPercent,
+    discountTiers: tiers,
+    presets: Array.isArray(RULES.presets) ? RULES.presets.slice() : [8, 16, 24, 32],
   };
+}
+
+/* A tier with exactly two purchasable counts reads "8 or 16"; wider tiers read
+   as a range. Both forms stay derived from the policy ranges, never hard-coded. */
+function discountPhrase(tier, config) {
+  const step = Number(config.multipleOf) || 8;
+  const counts = [];
+  for (let count = tier.minSessions; count <= tier.maxSessions; count += step) {
+    counts.push(count);
+  }
+  const target =
+    counts.length === 2
+      ? counts[0] + ' or ' + counts[1]
+      : tier.minSessions + '–' + tier.maxSessions;
+  return tier.discountPercent + '% off every session when you book ' + target;
 }
 
 function publicPricing() {
@@ -52,33 +86,46 @@ function publicPricing() {
   return {
     currency: config.currency,
     pricePerSessionSAR: config.pricePerSessionSAR,
+    sessionsPerMonth: config.sessionsPerMonth,
+    multipleOf: config.multipleOf,
+    monthLabel: config.sessionsPerMonth + ' sessions per month',
     minSessions: config.minSessions,
     maxSessions: config.maxSessions,
     standardMax: config.standardMax,
     bulkMin: config.bulkMin,
     discountMinSessions: config.discountMinSessions,
     discountPercent: config.discountPercent,
+    discountTiers: config.discountTiers.map(function (tier) {
+      return {
+        minSessions: tier.minSessions,
+        maxSessions: tier.maxSessions,
+        discountPercent: tier.discountPercent,
+      };
+    }),
     presets: config.presets,
     standardLabel: 'Standard deck · ' + config.minSessions + '–' + config.standardMax + ' sessions',
     bulkLabel: 'Bulk deck · ' + config.bulkMin + '–' + config.maxSessions + ' sessions',
-    discountLabel:
-      config.discountPercent +
-      '% off every session when you book ' +
-      config.discountMinSessions +
-      '–' +
-      config.maxSessions,
+    discountLabel: config.discountTiers
+      .map(function (tier) {
+        return discountPhrase(tier, config);
+      })
+      .join(' · '),
     perSessionLabel: 'SAR ' + config.pricePerSessionSAR + ' per session',
     lowBalanceThreshold: 2,
   };
 }
 
-function integerCount(value) {
+function integerCount(value, config) {
   if (typeof value !== 'number' || !Number.isInteger(value)) return null;
+  const settings = config || rules();
+  const multiple = Number(settings.multipleOf) || 8;
+  /* Packs are sold in whole months only; 20 sessions is not a valid pack. */
+  if (value % multiple !== 0) return null;
   return value;
 }
 
 function invalidCount(message) {
-  const error = new Error(message || 'Choose a whole number of sessions between 4 and 100.');
+  const error = new Error(message || 'Choose whole months — 8 sessions per month (8, 16, 24, …).');
   error.code = 'INVALID_SESSION_COUNT';
   error.status = 400;
   return error;
@@ -91,14 +138,20 @@ function money(value) {
 
 function quote(input) {
   const config = rules();
-  const count = integerCount(input && typeof input === 'object' ? input.count : input);
+  const count = integerCount(input && typeof input === 'object' ? input.count : input, config);
   if (count === null || count < config.minSessions || count > config.maxSessions) {
     throw invalidCount();
   }
 
-  const discountApplied = count >= config.discountMinSessions;
+  /* Only a tier that covers the exact count earns a discount. Every valid
+     whole-month pack has a tier; 80+ earns the large 15% discount. */
+  const tier =
+    config.discountTiers.find(function (candidate) {
+      return count >= candidate.minSessions && count <= candidate.maxSessions;
+    }) || null;
+  const discountApplied = Boolean(tier);
   const subtotal = money(count * config.pricePerSessionSAR);
-  const discount = discountApplied ? money((subtotal * config.discountPercent) / 100) : 0;
+  const discount = tier ? money((subtotal * tier.discountPercent) / 100) : 0;
   const total = money(subtotal - discount);
   const deck = count >= config.bulkMin ? 'bulk' : 'standard';
 
@@ -112,7 +165,7 @@ function quote(input) {
         : 'Standard deck · ' + config.minSessions + '–' + config.standardMax + ' sessions',
     pricePerSessionSAR: config.pricePerSessionSAR,
     subtotalSAR: subtotal,
-    discountPercent: discountApplied ? config.discountPercent : 0,
+    discountPercent: tier ? tier.discountPercent : 0,
     discountSAR: discount,
     totalSAR: total,
     discountApplied: discountApplied,

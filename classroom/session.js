@@ -552,6 +552,11 @@
     sectionComplete: true,
   };
 
+  /* The smart guide is a separate, trainer/founder-only reading surface. It is
+     initialized once after the authoritative role resolves and only refreshes
+     through its own public API; the legacy guide keeps its existing lifecycle. */
+  var smartGuideReady = false;
+
   /* ------------------------------- front-desk share state / camera hand-off */
   /* The front card is the single session-desk share action. app.js owns the
      classroomApi.shareBoard call; this only mirrors the server's board.shared
@@ -832,7 +837,9 @@
   }
 
   function renderGuideConcepts(guide, currentConcept, currentQuestionId, progress) {
-    if (!guideConceptsList) return;
+    /* Smart Guide owns its own indexed list when present. The legacy renderer
+       stays intact for older layouts but must not clear that live surface. */
+    if (!guideConceptsList || (window.MathifySmartGuide && $('#guideIndexBar'))) return;
     guideConceptsList.innerHTML = '';
     var completed = Array.isArray(progress.completedQuestionIds)
       ? progress.completedQuestionIds
@@ -937,6 +944,27 @@
     }
   }
 
+  function refreshSmartGuide() {
+    if (!smartGuideReady) return;
+    var smartGuide = window.MathifySmartGuide;
+    if (smartGuide && typeof smartGuide.refresh === 'function') smartGuide.refresh();
+  }
+
+  function initSmartGuide() {
+    if (smartGuideReady || !isTrainer || !sessionId) return;
+    var smartGuide = window.MathifySmartGuide;
+    var client = window.mathifyClassroomApi;
+    if (
+      !smartGuide ||
+      typeof smartGuide.init !== 'function' ||
+      !client ||
+      typeof client.getGuide !== 'function'
+    )
+      return;
+    smartGuideReady = true;
+    Promise.resolve(smartGuide.init(sessionId)).catch(function () {});
+  }
+
   function captureGuide(session) {
     var guide = session && session.plannerGuide;
     if (!guide || typeof guide !== 'object') {
@@ -947,6 +975,7 @@
     guideState.progress = guide.progress || {};
     if (session.quiz) guideState.quiz = session.quiz;
     renderGuide();
+    refreshSmartGuide();
     applySectionProgress(guideState.progress);
     return true;
   }
@@ -1882,6 +1911,22 @@
         'Revealed · ' + studentLabel() + ' chose ' + 'ABCD'.charAt(quizState.chosen) + '.'
       );
     }
+    /* A wrong saved answer becomes a fresh board question for the trainer only.
+       The whitelisted copy carries no options, key, hint, explanation, notes,
+       misconceptions or narration and never runs on the student path. */
+    if (
+      isTrainer &&
+      quizState.chosen !== null &&
+      !right &&
+      window.MathifySmartGuide &&
+      typeof window.MathifySmartGuide.onWrongAnswer === 'function'
+    ) {
+      window.MathifySmartGuide.onWrongAnswer({
+        id: item.id,
+        stem: item.stem || item.q || '',
+        image: item.image || null,
+      });
+    }
     setQuizPhase('revealed');
     toast('Answer revealed for ' + studentLabel() + '.');
     refreshParallelResult();
@@ -2763,8 +2808,16 @@
   var roleReady = syncViewerRoleFromState().then(function () {
     applyQuizSketchPermission(api.sketchPermission ? api.sketchPermission() : null);
     bindQuizSketch();
+    initSmartGuide();
     return true;
   });
+  /* A URL role override resolves synchronously, before smartGuide.js loads.
+     The flag above keeps this fallback from initializing the guide twice. */
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initSmartGuide, { once: true });
+  } else {
+    initSmartGuide();
+  }
   var quizReady = roleReady
     .then(function () {
       if (isTrainer) loadTrainerSession();

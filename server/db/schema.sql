@@ -1421,3 +1421,39 @@ revoke all on public.student_quiz_questions, public.student_quiz_attempts,
 -- EXECUTE privilege removes the anon/authenticated Data API surface flagged by
 -- Supabase's security advisor without changing trigger behaviour.
 revoke all on function public.rls_auto_enable() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Unified infinite canvas (append-only upgrade, safe to re-run).
+--
+-- No existing table, constraint, policy or grant is dropped or rewritten here.
+-- All privileges are inherited from the relations above: browser roles still
+-- have no table grant on planner_items, sessions or quiz_attempts, and the
+-- answer-key columns (quiz_questions.answer_index/explanation,
+-- quiz_attempts.correct) remain revoked from the authenticated Data API role.
+-- Only the Express service_role reads and writes the new columns.
+-- ---------------------------------------------------------------------------
+
+alter table public.planner_items add column if not exists concept_name text;
+alter table public.planner_items add column if not exists trainer_narration text;
+alter table public.planner_items add column if not exists suggested_action text;
+alter table public.planner_items add column if not exists is_completed boolean default false;
+alter table public.sessions add column if not exists whiteboard_pages jsonb default '[]'::jsonb;
+alter table public.quiz_attempts add column if not exists concept_id uuid;
+
+-- The column may predate this upgrade, so attach the FK by name only when it is
+-- missing (same pattern as quizzes_current_question_fk above).
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'quiz_attempts_concept_id_fk'
+      and conrelid = 'public.quiz_attempts'::regclass
+  ) then
+    alter table public.quiz_attempts
+      add constraint quiz_attempts_concept_id_fk
+      foreign key (concept_id) references public.planner_items(id) on delete set null;
+  end if;
+end $$;
+
+create index if not exists quiz_attempts_concept_id_idx
+  on public.quiz_attempts (concept_id);

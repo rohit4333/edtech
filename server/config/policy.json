@@ -211,22 +211,38 @@
   "parentPack": {
     "currency": "SAR",
     "pricePerSessionSAR": 90,
-    "minSessions": 4,
-    "maxSessions": 100,
-    "standardMax": 39,
+    "sessionsPerMonth": 8,
+    "multipleOf": 8,
+    "minSessions": 8,
+    "maxSessions": 96,
+    "standardMax": 32,
     "bulkMin": 40,
-    "discountMinSessions": 41,
+    "discountMinSessions": 8,
     "discountPercent": 5,
-    "presets": [4, 8, 16, 20],
-    "note": "SAR-only parent session packs. The 5% discount starts at 41 sessions; a 40-session bulk pack is not discounted. Trainer pay stays INR and is untouched by this policy."
+    "discountTiers": [
+      { "minSessions": 8, "maxSessions": 16, "discountPercent": 5 },
+      { "minSessions": 24, "maxSessions": 32, "discountPercent": 8 },
+      { "minSessions": 40, "maxSessions": 72, "discountPercent": 10 },
+      { "minSessions": 80, "maxSessions": 96, "discountPercent": 15 }
+    ],
+    "presets": [8, 16, 24, 32],
+    "note": "SAR-only parent packs sold in whole-month blocks of 8 sessions; 8 or 16 = 5% off, 24 or 32 = 8% off, 40–72 = 10% off, 80–96 = 15% off; trainer pay stays INR."
   },
   "currency": "SAR",
   "pricePerSessionSAR": 90,
-  "minSessions": 4,
-  "maxSessions": 100,
-  "standardMax": 39,
+  "sessionsPerMonth": 8,
+  "multipleOf": 8,
+  "minSessions": 8,
+  "maxSessions": 96,
+  "standardMax": 32,
   "bulkMin": 40,
-  "discountMinSessions": 41,
+  "discountMinSessions": 8,
   "discountPercent": 5,
-  "presets": [4, 8, 16, 20]
+  "discountTiers": [
+    { "minSessions": 8, "maxSessions": 16, "discountPercent": 5 },
+    { "minSessions": 24, "maxSessions": 32, "discountPercent": 8 },
+    { "minSessions": 40, "maxSessions": 72, "discountPercent": 10 },
+    { "minSessions": 80, "maxSessions": 96, "discountPercent": 15 }
+  ],
+  "presets": [8, 16, 24, 32]
 }

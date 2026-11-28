@@ -629,6 +629,19 @@
   }
 
   /* -------------------------------------------------- balance & pack desk */
+  var PACK_SESSIONS_PER_MONTH = 8;
+  var PACK_MIN = 8;
+  var PACK_MAX = 96;
+
+  function validPackCount(count) {
+    return (
+      Number.isInteger(count) &&
+      count >= PACK_MIN &&
+      count <= PACK_MAX &&
+      count % PACK_SESSIONS_PER_MONTH === 0
+    );
+  }
+
   function formatSAR(value) {
     var amount = Number(value) || 0;
     return Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
@@ -686,8 +699,9 @@
   function requestQuote() {
     var count = selectedCount();
     var seq = ++state.quoteSeq;
-    if (!Number.isInteger(count) || count < 4 || count > 100) {
-      if (el.packQuote) el.packQuote.textContent = 'Choose between 4 and 100 sessions.';
+    if (!validPackCount(count)) {
+      if (el.packQuote)
+        el.packQuote.textContent = 'Choose whole months — 8 sessions per month (8, 16, 24, …).';
       return Promise.resolve();
     }
     return api('/parent/pack/quote?count=' + encodeURIComponent(String(count)))
@@ -720,8 +734,8 @@
     event.preventDefault();
     if (state.packing || !el.packCount) return;
     var count = Number(el.packCount.value);
-    if (!Number.isInteger(count) || count < 4 || count > 100) {
-      showPackError('Choose a whole number of sessions between 4 and 100.');
+    if (!validPackCount(count)) {
+      showPackError('Choose whole months — 8 sessions per month (8, 16, 24, …).');
       return;
     }
     showPackError('');

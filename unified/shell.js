@@ -602,6 +602,10 @@
       return Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
     }
 
+    function validPackCount(count) {
+      return Number.isInteger(count) && count >= 8 && count <= 96 && count % 8 === 0;
+    }
+
     function paintBalance(answer) {
       var remaining = Math.max(0, Number(answer.sessionsRemaining) || 0);
       if (balanceNode) balanceNode.textContent = String(remaining);
@@ -630,8 +634,9 @@
     function loadQuote() {
       var count = Number(input && input.value);
       var seq = ++quoteSeq;
-      if (!Number.isInteger(count) || count < 4 || count > 100) {
-        if (quoteNode) quoteNode.textContent = 'Choose between 4 and 100 sessions.';
+      if (!validPackCount(count)) {
+        if (quoteNode)
+          quoteNode.textContent = 'Choose whole months — 8 sessions per month (8, 16, 24, …).';
         return;
       }
       request('/parent/pack/quote?count=' + encodeURIComponent(String(count)))
@@ -648,9 +653,9 @@
     function confirmPack(event) {
       event.preventDefault();
       var count = Number(input && input.value);
-      if (!Number.isInteger(count) || count < 4 || count > 100) {
+      if (!validPackCount(count)) {
         if (receiptNode) {
-          receiptNode.textContent = 'Choose a whole number of sessions between 4 and 100.';
+          receiptNode.textContent = 'Choose whole months — 8 sessions per month (8, 16, 24, …).';
           receiptNode.hidden = false;
         }
         return;
@@ -693,16 +698,21 @@
         paintBalance(answer || {});
 
         [
-          'Standard deck · 4–39 sessions',
-          'Bulk deck · 40–100 sessions',
+          'Standard deck · 8–32 sessions',
+          'Bulk deck · 40–96 sessions',
           'SAR 90 per session',
-          '5% off every session when you book 41–100',
+          '8 sessions per month',
+          'Choose 8 / 16 / 24 / 32 sessions or enter any multiple of 8 (8–96).',
+          '5% off every session when you book 8 or 16',
+          '8% off every session when you book 24 or 32',
+          '10% off every session when you book 40–72',
+          '15% off every session when you book 80–96',
         ].forEach(function (line) {
           section.appendChild(make('p', null, line));
         });
 
         var presets = make('div', 'preset-row');
-        [4, 8, 16, 20].forEach(function (value) {
+        [8, 16, 24, 32].forEach(function (value) {
           var preset = make('button', 'btn soft', String(value));
           preset.type = 'button';
           preset.addEventListener('click', function () {
@@ -716,11 +726,11 @@
 
         input = make('input');
         input.type = 'number';
-        input.min = '4';
-        input.max = '100';
-        input.step = '1';
+        input.min = '8';
+        input.max = '96';
+        input.step = '8';
         input.value = '8';
-        input.setAttribute('aria-label', 'Number of sessions');
+        input.setAttribute('aria-label', 'Number of sessions (multiples of 8)');
         section.appendChild(input);
         quoteNode = make('p', 'muted', 'Asking Mathify for your price…');
         section.appendChild(quoteNode);

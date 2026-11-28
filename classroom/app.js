@@ -2133,5 +2133,13 @@
     subject: function () {
       return subjectState;
     },
+    /* Read-only module hooks for diagnostics. No permissions, identity or
+       transport state is exposed through these accessors. */
+    smartGuide: function () {
+      return window.MathifySmartGuide || null;
+    },
+    canvasStore: function () {
+      return window.MathifyCanvasStore || null;
+    },
   };
 })();

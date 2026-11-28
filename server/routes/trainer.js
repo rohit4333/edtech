@@ -35,11 +35,15 @@ router.use(auth.requireRole('trainer', 'founder'));
 /* Onboarding and the dashboard shell stay reachable so a pending trainer can
    complete details and see the founder-approval notice. Every roster, session,
    batch, payout and engagement payload is gated below. */
-router.use(requireTrainerAccess({
-  open: function (path) {
-    return /^\/onboarding(\/|$)/.test(path) || path === '/dashboard' || path === '/quiz/templates';
-  }
-}));
+router.use(
+  requireTrainerAccess({
+    open: function (path) {
+      return (
+        /^\/onboarding(\/|$)/.test(path) || path === '/dashboard' || path === '/quiz/templates'
+      );
+    },
+  })
+);
 
 const ATTENDANCE_STATES = ['present', 'absent', 'late', 'leave', 'unattended'];
 
@@ -48,6 +52,52 @@ async function sessionsFor(user) {
   return sessions.filter(function (session) {
     return session.trainerId === user.id || user.role === 'founder';
   });
+}
+
+/* The guide facade returns a numeric currentStep. The API shape used by the
+   unified canvas resolves that pointer to the matching index-bar row so a
+   client can render the current step without a second lookup. */
+function guideResponse(state) {
+  const indexBar = Array.isArray(state && state.indexBar) ? state.indexBar : [];
+  const stepNumber = Number(state && state.currentStep);
+  const flagged = indexBar.find(function (item) {
+    return item && item.current === true;
+  });
+  const byNumber = Number.isInteger(stepNumber)
+    ? indexBar.find(function (item) {
+        return item && item.step === stepNumber;
+      })
+    : null;
+  const current = flagged || byNumber || null;
+  return {
+    indexBar: indexBar,
+    currentStep: current ? Object.assign({}, current) : null,
+  };
+}
+
+/* A concept_id may be the planner row id or the concept label shown in the
+   guide index bar. Both are resolved to a real row in this session before any
+   write, so a trainer cannot move or complete another session's item. */
+function plannerConceptId(items, requested) {
+  const key = String(requested === undefined || requested === null ? '' : requested).trim();
+  if (!key) return null;
+  const rows = Array.isArray(items) ? items : [];
+  const found = rows.find(function (item) {
+    if (!item) return false;
+    const concept = item.conceptName !== undefined ? item.conceptName : item.concept_name;
+    return String(item.id || '') === key || String(concept || item.label || '') === key;
+  });
+  return found && found.id ? String(found.id) : null;
+}
+
+/* Only the moved pointer reaches the shared channel. Planner narration,
+   completion notes and every quiz answer field stay server-side. */
+function plannerUpdatedPayload(conceptId, state) {
+  return {
+    id: String(conceptId),
+    currentConceptId: state && state.currentConceptId !== undefined ? state.currentConceptId : null,
+    currentStep: state && state.currentStep !== undefined ? state.currentStep : null,
+  };
 }
 
 /* Server-owned celebration trigger. No correctness or trainer text is written
@@ -60,10 +110,12 @@ async function celebrate(req, trigger) {
   const payload = celebrations.evaluateTrigger(trigger, {
     sessionId: session.id,
     studentName: student && student.name ? student.name : 'Student',
-    quizActive: Boolean(session.quiz && (session.quiz.phase === 'answering' || session.quiz.phase === 'reteach')),
+    quizActive: Boolean(
+      session.quiz && (session.quiz.phase === 'answering' || session.quiz.phase === 'reteach')
+    ),
     studentPref: body.studentPref,
     trainerPref: body.trainerPref,
-    now: Date.now()
+    now: Date.now(),
   });
   if (!payload) return Promise.resolve(null);
   return realtime.publish(session.id, 'shared.celebration', payload);
@@ -89,7 +141,7 @@ async function payoutContext() {
     trainers: trainers,
     allSessions: allSessions,
     attendance: attendance,
-    provenance: config.databaseMode
+    provenance: config.databaseMode,
   };
 }
 
@@ -97,7 +149,7 @@ async function sendPayout(req, res, period) {
   if (!validPeriod(period)) {
     return res.status(400).json({
       error: 'INVALID_PERIOD',
-      message: 'Period must use YYYY-MM.'
+      message: 'Period must use YYYY-MM.',
     });
   }
   const context = await payoutContext();
@@ -105,29 +157,27 @@ async function sendPayout(req, res, period) {
   context.slotPay = await slotService.unutilisedPayForPeriod(req.user, sessions, period);
 
   return res.json({
-    payout: payoutService.buildPayout(
-      req.user,
-      sessions,
-      period,
-      policy,
-      context
-    )
+    payout: payoutService.buildPayout(req.user, sessions, period, policy, context),
   });
 }
 
 router.get('/quiz/templates', function (req, res) {
   return res.json({
     templates: quizTemplates.listTemplates(),
-    difficultyLevels: quizTemplates.listDifficultyLevels()
+    difficultyLevels: quizTemplates.listDifficultyLevels(),
   });
 });
 
 router.get('/attention', async function (req, res, next) {
   try {
     const sessions = await sessionsFor(req.user);
-    const ids = sessions.map(function (session) { return session.id; });
+    const ids = sessions.map(function (session) {
+      return session.id;
+    });
     const rows = await db.listAttendance();
-    const attendance = rows.filter(function (row) { return ids.indexOf(row.sessionId) !== -1; });
+    const attendance = rows.filter(function (row) {
+      return ids.indexOf(row.sessionId) !== -1;
+    });
     return res.json({ attention: serializers.toTrainerAttention(sessions, attendance) });
   } catch (error) {
     return next(error);
@@ -139,16 +189,21 @@ router.get('/attention', async function (req, res, next) {
 router.get('/engagement/live/:sessionId', async function (req, res, next) {
   try {
     const sessions = await sessionsFor(req.user);
-    const session = sessions.find(function (item) { return item.id === req.params.sessionId; });
+    const session = sessions.find(function (item) {
+      return item.id === req.params.sessionId;
+    });
     if (!session) {
       return res.status(404).json({ error: 'SESSION_NOT_FOUND', message: 'Session not found.' });
     }
     const student = await db.findUserById(session.studentId);
     return res.json({
-      engagement: Object.assign({
-        sessionId: session.id,
-        studentName: student && student.name ? student.name : 'Student'
-      }, reactions.live(session.id))
+      engagement: Object.assign(
+        {
+          sessionId: session.id,
+          studentName: student && student.name ? student.name : 'Student',
+        },
+        reactions.live(session.id)
+      ),
     });
   } catch (error) {
     return next(error);
@@ -158,16 +213,21 @@ router.get('/engagement/live/:sessionId', async function (req, res, next) {
 router.get('/engagement/student/:studentId', async function (req, res, next) {
   try {
     const sessions = await sessionsFor(req.user);
-    const owns = sessions.some(function (item) { return item.studentId === req.params.studentId; });
+    const owns = sessions.some(function (item) {
+      return item.studentId === req.params.studentId;
+    });
     if (!owns) {
       return res.status(404).json({ error: 'STUDENT_NOT_FOUND', message: 'Student not found.' });
     }
     const student = await db.findUserById(req.params.studentId);
     return res.json({
-      engagement: Object.assign({
-        studentId: req.params.studentId,
-        studentName: student && student.name ? student.name : 'Student'
-      }, reactions.student(req.params.studentId, sessions))
+      engagement: Object.assign(
+        {
+          studentId: req.params.studentId,
+          studentName: student && student.name ? student.name : 'Student',
+        },
+        reactions.student(req.params.studentId, sessions)
+      ),
     });
   } catch (error) {
     return next(error);
@@ -211,7 +271,9 @@ router.get('/dashboard', async function (req, res, next) {
 
     for (let i = 0; i < sessions.length; i += 1) {
       const rows = await db.listAttendanceForSession(sessions[i].id);
-      rows.forEach(function (row) { attendance.push(row); });
+      rows.forEach(function (row) {
+        attendance.push(row);
+      });
     }
 
     const dashboard = serializers.toTrainerDashboard(req.user, sessions, attendance);
@@ -229,14 +291,20 @@ router.post('/onboarding/documents', function (req, res, next) {
     error.status = 403;
     return next(error);
   }
-  trainerDocuments.upload(req.user.id, req.body)
-    .then(function (document) { return res.status(201).json({ document: document }); })
+  trainerDocuments
+    .upload(req.user.id, req.body)
+    .then(function (document) {
+      return res.status(201).json({ document: document });
+    })
     .catch(next);
 });
 
 router.get('/onboarding', function (req, res, next) {
-  trainerOnboarding.viewFor(req.user.id, req.user.role)
-    .then(function (record) { return res.json({ onboarding: record }); })
+  trainerOnboarding
+    .viewFor(req.user.id, req.user.role)
+    .then(function (record) {
+      return res.json({ onboarding: record });
+    })
     .catch(next);
 });
 
@@ -247,8 +315,11 @@ router.post('/onboarding', function (req, res, next) {
     error.status = 403;
     return next(error);
   }
-  trainerOnboarding.submit(req.user.id, req.body)
-    .then(function (record) { return res.status(201).json({ onboarding: record }); })
+  trainerOnboarding
+    .submit(req.user.id, req.body)
+    .then(function (record) {
+      return res.status(201).json({ onboarding: record });
+    })
     .catch(next);
 });
 
@@ -259,23 +330,33 @@ router.patch('/onboarding/personal', function (req, res, next) {
     error.status = 403;
     return next(error);
   }
-  trainerOnboarding.updatePersonal(req.user.id, req.body)
-    .then(function (record) { return res.json({ onboarding: record }); })
+  trainerOnboarding
+    .updatePersonal(req.user.id, req.body)
+    .then(function (record) {
+      return res.json({ onboarding: record });
+    })
     .catch(next);
 });
 
 router.get('/batches', function (req, res, next) {
-  batchService.forTrainer(req.user.id)
-    .then(function (batches) { return res.json({ batches: batches }); })
+  batchService
+    .forTrainer(req.user.id)
+    .then(function (batches) {
+      return res.json({ batches: batches });
+    })
     .catch(next);
 });
 
 router.get('/attendance', async function (req, res, next) {
   try {
     const sessions = await sessionsFor(req.user);
-    const ids = sessions.map(function (session) { return session.id; });
+    const ids = sessions.map(function (session) {
+      return session.id;
+    });
     const rows = await db.listAttendance();
-    const attendance = rows.filter(function (row) { return ids.indexOf(row.sessionId) !== -1; });
+    const attendance = rows.filter(function (row) {
+      return ids.indexOf(row.sessionId) !== -1;
+    });
     return res.json({ register: serializers.toAttendanceRegister(sessions, attendance) });
   } catch (error) {
     return next(error);
@@ -291,13 +372,13 @@ router.patch('/attendance/:sessionId', auth.loadSession, async function (req, re
     if (ATTENDANCE_STATES.indexOf(status) === -1) {
       return res.status(400).json({
         error: 'INVALID_STATUS',
-        message: 'Status must be present, absent, late, leave or unattended.'
+        message: 'Status must be present, absent, late, leave or unattended.',
       });
     }
     if (!body.studentId || body.studentId !== session.studentId) {
       return res.status(400).json({
         error: 'NOT_SESSION_STUDENT',
-        message: 'This session has a different student.'
+        message: 'This session has a different student.',
       });
     }
 
@@ -305,7 +386,7 @@ router.patch('/attendance/:sessionId', auth.loadSession, async function (req, re
     realtime.publish(session.id, 'attendance.changed', {
       studentId: session.studentId,
       status: status,
-      at: record.markedAt
+      at: record.markedAt,
     });
 
     return res.json({ record: record });
@@ -318,10 +399,14 @@ router.post('/attendance/:sessionId/save', auth.loadSession, async function (req
   try {
     const body = req.body || {};
     const session = req.sessionRecord;
-    const records = Array.isArray(body.records) ? body.records : [{
-      studentId: session.studentId,
-      status: body.status
-    }];
+    const records = Array.isArray(body.records)
+      ? body.records
+      : [
+          {
+            studentId: session.studentId,
+            status: body.status,
+          },
+        ];
 
     const saved = [];
     for (let i = 0; i < records.length; i += 1) {
@@ -332,16 +417,20 @@ router.post('/attendance/:sessionId/save', auth.loadSession, async function (req
       if (ATTENDANCE_STATES.indexOf(status) === -1 || studentId !== session.studentId) {
         return res.status(400).json({
           error: 'INVALID_ATTENDANCE_RECORD',
-          message: 'Each record needs the session student and a present/absent/late status.'
+          message: 'Each record needs the session student and a present/absent/late status.',
         });
       }
       saved.push(await db.upsertAttendance(session.id, studentId, status));
     }
 
     const sessions = await sessionsFor(req.user);
-    const ids = sessions.map(function (item) { return item.id; });
+    const ids = sessions.map(function (item) {
+      return item.id;
+    });
     const rows = await db.listAttendance();
-    const attendance = rows.filter(function (row) { return ids.indexOf(row.sessionId) !== -1; });
+    const attendance = rows.filter(function (row) {
+      return ids.indexOf(row.sessionId) !== -1;
+    });
     const savedAt = new Date().toISOString();
 
     realtime.publish(session.id, 'attendance.saved', { savedAt: savedAt, count: saved.length });
@@ -350,7 +439,7 @@ router.post('/attendance/:sessionId/save', auth.loadSession, async function (req
       ok: true,
       savedAt: savedAt,
       saved: saved,
-      register: serializers.toAttendanceRegister(sessions, attendance)
+      register: serializers.toAttendanceRegister(sessions, attendance),
     });
   } catch (error) {
     return next(error);
@@ -361,7 +450,7 @@ router.get('/sessions', async function (req, res, next) {
   try {
     const sessions = await sessionsFor(req.user);
     return res.json({
-      sessions: sessions.map(serializers.toTrainerSummary)
+      sessions: sessions.map(serializers.toTrainerSummary),
     });
   } catch (error) {
     return next(error);
@@ -373,29 +462,26 @@ router.post('/sessions', async function (req, res) {
   if (config.databaseMode !== 'supabase') {
     return res.status(503).json({
       error: 'DATABASE_MODE_NOT_LIVE',
-      message: 'Set DATABASE_MODE=supabase in server/.env to write sessions to Supabase.'
+      message: 'Set DATABASE_MODE=supabase in server/.env to write sessions to Supabase.',
     });
   }
 
   const body = req.body || {};
-  const trainerId = req.user.role === 'founder'
-    ? (body.trainer_id || body.trainerId || req.user.id)
-    : req.user.id;
+  const trainerId =
+    req.user.role === 'founder' ? body.trainer_id || body.trainerId || req.user.id : req.user.id;
   const studentId = body.student_id || body.studentId;
   let subject = subjectCatalog.normalize(body.subject || req.user.subject);
   if (req.user.role === 'founder' && !body.subject) {
     const student = await db.findUserById(studentId);
     subject = subjectCatalog.normalize(student && student.subject);
   }
-  if (req.user.role === 'trainer' &&
-      subject !== subjectCatalog.normalize(req.user.subject)) {
+  if (req.user.role === 'trainer' && subject !== subjectCatalog.normalize(req.user.subject)) {
     return res.status(403).json({
       error: 'FORBIDDEN_SUBJECT',
-      message: 'You can schedule sessions only in your own field.'
+      message: 'You can schedule sessions only in your own field.',
     });
   }
-  const subjectWord = subject === 'math'
-    ? 'maths' : subject === 'coding' ? 'coding' : 'English';
+  const subjectWord = subject === 'math' ? 'maths' : subject === 'coding' ? 'coding' : 'English';
   const title = body.title || '1-on-1 ' + subjectWord + ' session';
 
   const parties = sessionParty.validate(trainerId, studentId);
@@ -409,17 +495,17 @@ router.post('/sessions', async function (req, res) {
       studentId: studentId,
       title: title,
       subject: subject,
-      status: 'scheduled'
+      status: 'scheduled',
     });
     return res.status(201).json({
       success: true,
       message: 'Session created!',
-      data: row
+      data: row,
     });
   } catch (error) {
     return res.status(error.status || 500).json({
       error: error.code || 'SESSION_CREATE_FAILED',
-      message: error.message
+      message: error.message,
     });
   }
 });
@@ -427,6 +513,82 @@ router.post('/sessions', async function (req, res) {
 router.get('/sessions/:sessionId', auth.loadSession, function (req, res) {
   return res.json({ session: serializers.toTrainerSession(req.sessionRecord) });
 });
+
+/* Smart guide reads and completion overrides. These endpoints never author
+   planner content: founder-only authoring stays on the planner route below. */
+router.get('/sessions/:sessionId/guide', auth.loadSession, async function (req, res, next) {
+  try {
+    const state = await db.getGuideState(req.sessionRecord.id);
+    return res.json(guideResponse(state));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.patch('/sessions/:sessionId/guide/step', auth.loadSession, async function (req, res, next) {
+  try {
+    const body = req.body || {};
+    const items = await db.listPlannerItems(req.sessionRecord.id);
+    const conceptId = plannerConceptId(
+      items,
+      body.concept_id !== undefined ? body.concept_id : body.conceptId
+    );
+    if (!conceptId) {
+      return res.status(400).json({
+        error: 'INVALID_CONCEPT',
+        message: 'concept_id must identify an item in this session planner.',
+      });
+    }
+
+    await db.setGuideState(req.sessionRecord.id, conceptId);
+    const state = await db.getGuideState(req.sessionRecord.id);
+    realtime.publish(
+      req.sessionRecord.id,
+      'planner.updated',
+      plannerUpdatedPayload(conceptId, state)
+    );
+    return res.json(guideResponse(state));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post(
+  '/sessions/:sessionId/guide/complete',
+  auth.loadSession,
+  async function (req, res, next) {
+    try {
+      const body = req.body || {};
+      const items = await db.listPlannerItems(req.sessionRecord.id);
+      const conceptId = plannerConceptId(
+        items,
+        body.concept_id !== undefined ? body.concept_id : body.conceptId
+      );
+      if (!conceptId) {
+        return res.status(400).json({
+          error: 'INVALID_CONCEPT',
+          message: 'concept_id must identify an item in this session planner.',
+        });
+      }
+
+      const updated = await db.updatePlannerItem(conceptId, { is_completed: true });
+      if (!updated) {
+        return res
+          .status(404)
+          .json({ error: 'PLANNER_ITEM_NOT_FOUND', message: 'Planner item not found.' });
+      }
+      const state = await db.getGuideState(req.sessionRecord.id);
+      realtime.publish(
+        req.sessionRecord.id,
+        'planner.updated',
+        plannerUpdatedPayload(conceptId, state)
+      );
+      return res.json(guideResponse(state));
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
 
 router.patch('/sessions/:sessionId/planner', auth.loadSession, async function (req, res, next) {
   try {
@@ -438,7 +600,7 @@ router.patch('/sessions/:sessionId/planner', auth.loadSession, async function (r
         return {
           id: item && item.id ? String(item.id) : 'plan_' + (index + 1),
           label: item && item.label ? String(item.label) : 'Untitled step',
-          done: Boolean(item && item.done)
+          done: Boolean(item && item.done),
         };
       });
     } else if (body.id && typeof body.done === 'boolean') {
@@ -448,12 +610,25 @@ router.patch('/sessions/:sessionId/planner', auth.loadSession, async function (r
     } else {
       return res.status(400).json({
         error: 'INVALID_PAYLOAD',
-        message: 'Send { items: [...] } or { id, done }.'
+        message: 'Send { items: [...] } or { id, done }.',
       });
     }
 
-    const updated = await db.updateSession(current.id, function () { return current; });
-    realtime.publish(current.id, 'planner.updated', { planner: updated.planner });
+    const updated = await db.updateSession(current.id, function () {
+      return current;
+    });
+    /* Shared-channel parity with the guide endpoints: publish only the moved
+       pointer. The trainer response below still carries the full session. */
+    const guideState = await db.getGuideState(updated.id);
+    const currentRow = (guideState.indexBar || []).find(function (item) {
+      return item && item.current === true;
+    });
+    const eventId =
+      (currentRow && currentRow.id) ||
+      (updated.planner[0] && updated.planner[0].id) ||
+      guideState.currentConceptId ||
+      '';
+    realtime.publish(current.id, 'planner.updated', plannerUpdatedPayload(eventId, guideState));
     return res.json({ session: serializers.toTrainerSession(updated) });
   } catch (error) {
     return next(error);
@@ -464,7 +639,9 @@ router.patch('/sessions/:sessionId/page', auth.loadSession, async function (req,
   try {
     const page = Number((req.body || {}).page);
     if (!Number.isInteger(page) || page < 1 || page > req.sessionRecord.pages.length) {
-      return res.status(400).json({ error: 'INVALID_PAGE', message: 'Page must be between 1 and 3.' });
+      return res
+        .status(400)
+        .json({ error: 'INVALID_PAGE', message: 'Page must be between 1 and 3.' });
     }
 
     const updated = await db.updateSession(req.sessionRecord.id, function (session) {
@@ -481,19 +658,40 @@ router.patch('/sessions/:sessionId/page', auth.loadSession, async function (req,
 
 router.post('/sessions/:sessionId/quiz/launch', auth.loadSession, async function (req, res, next) {
   try {
+    /* The unified canvas owns the concept pointer. Copy it onto every active
+       question so an answered attempt can be attributed to the current planner
+       step. Only the id travels; no narration, explanation or answer key is
+       added to a student-visible question. */
+    const guide = await db.getGuideState(req.sessionRecord.id);
+    let conceptId =
+      guide && guide.currentConceptId !== undefined && guide.currentConceptId !== null
+        ? String(guide.currentConceptId)
+        : null;
+    if (!conceptId) {
+      const items = await db.listPlannerItems(req.sessionRecord.id);
+      const first = Array.isArray(items) && items.length ? items[0] : null;
+      conceptId = first && first.id ? String(first.id) : null;
+    }
+
     const updated = await db.updateSession(req.sessionRecord.id, function (session) {
       session.quiz.status = 'live';
       session.quiz.phase = 'answering';
       session.quiz.startedAt = new Date().toISOString();
-      session.quiz.currentQuestionId = session.quiz.questions[0] ? session.quiz.questions[0].id : null;
+      session.quiz.currentQuestionId = session.quiz.questions[0]
+        ? session.quiz.questions[0].id
+        : null;
       session.quiz.attempts = [];
       session.quiz.reveals = [];
+      (session.quiz.questions || []).forEach(function (question) {
+        question.conceptId = conceptId;
+        question.concept_id = conceptId;
+      });
       return session;
     });
 
     realtime.publish(updated.id, 'quiz.launched', {
       questionCount: updated.quiz.questions.length,
-      currentQuestionId: updated.quiz.currentQuestionId
+      currentQuestionId: updated.quiz.currentQuestionId,
     });
     return res.json({ session: serializers.toTrainerSession(updated) });
   } catch (error) {
@@ -509,30 +707,40 @@ router.post('/sessions/:sessionId/quiz/reveal', auth.loadSession, async function
     session.quiz.reveals = session.quiz.reveals || [];
 
     if (body.all === true) {
-      session.quiz.questions.forEach(function (question) { ids.push(question.id); });
+      session.quiz.questions.forEach(function (question) {
+        ids.push(question.id);
+      });
     } else if (body.questionId) {
-      const found = session.quiz.questions.find(function (question) { return question.id === body.questionId; });
+      const found = session.quiz.questions.find(function (question) {
+        return question.id === body.questionId;
+      });
       if (!found) return res.status(404).json({ error: 'QUESTION_NOT_FOUND' });
       ids.push(found.id);
     } else {
-      return res.status(400).json({ error: 'INVALID_PAYLOAD', message: 'Send questionId or all: true.' });
+      return res
+        .status(400)
+        .json({ error: 'INVALID_PAYLOAD', message: 'Send questionId or all: true.' });
     }
 
     const at = new Date().toISOString();
     ids.forEach(function (id) {
-      const already = session.quiz.reveals.some(function (reveal) { return reveal.questionId === id; });
+      const already = session.quiz.reveals.some(function (reveal) {
+        return reveal.questionId === id;
+      });
       if (!already) {
         session.quiz.reveals.push({
           id: 'reveal_' + Date.now() + '_' + id,
           questionId: id,
           revealedBy: req.user.id,
-          at: at
+          at: at,
         });
       }
     });
 
     session.quiz.phase = 'revealed';
-    const updated = await db.updateSession(session.id, function () { return session; });
+    const updated = await db.updateSession(session.id, function () {
+      return session;
+    });
     realtime.publish(updated.id, 'quiz.answer.revealed', { questionIds: ids, at: at });
 
     /* A perfect-score celebration fires only after the reveal and carries no
@@ -565,11 +773,12 @@ router.post('/sessions/:sessionId/quiz/hints', auth.loadSession, async function 
     const ordered = Array.isArray(question.hints) && question.hints.filter(Boolean);
     const requested = Number(body.hintIndex || 1);
     const index = Number.isInteger(requested) && requested > 0 ? requested - 1 : 0;
-    const hint = ordered && ordered.length
-      ? ordered[Math.min(index, ordered.length - 1)]
-      : question.hint;
+    const hint =
+      ordered && ordered.length ? ordered[Math.min(index, ordered.length - 1)] : question.hint;
     if (typeof hint !== 'string' || !hint.trim()) {
-      return res.status(404).json({ error: 'HINT_NOT_FOUND', message: 'This question has no trainer hint.' });
+      return res
+        .status(404)
+        .json({ error: 'HINT_NOT_FOUND', message: 'This question has no trainer hint.' });
     }
 
     session.quiz.grantedHints = session.quiz.grantedHints || {};
@@ -577,20 +786,22 @@ router.post('/sessions/:sessionId/quiz/hints', auth.loadSession, async function 
       hint: hint.slice(0, 500),
       index: index + 1,
       grantedBy: req.user.id,
-      grantedAt: new Date().toISOString()
+      grantedAt: new Date().toISOString(),
     };
 
-    const updated = await db.updateSession(session.id, function () { return session; });
+    const updated = await db.updateSession(session.id, function () {
+      return session;
+    });
     /* No hint text on the shared channel: only a nudge to re-read the safe state. */
     realtime.publish(updated.id, 'quiz.assistance.granted', {
       questionId: question.id,
-      at: session.quiz.grantedHints[question.id].grantedAt
+      at: session.quiz.grantedHints[question.id].grantedAt,
     });
 
     return res.json({
       session: serializers.toTrainerSession(updated),
       questionId: question.id,
-      hint: session.quiz.grantedHints[question.id].hint
+      hint: session.quiz.grantedHints[question.id].hint,
     });
   } catch (error) {
     return next(error);
@@ -609,16 +820,22 @@ router.post('/sessions/:sessionId/quiz/next', auth.loadSession, async function (
     if (pending && body.force !== true) {
       return res.status(409).json({
         error: sectionPending
-          ? (pending.reason === 'current_question' ? 'CURRENT_QUESTION_REQUIRED' : 'SECTION_PRACTICE_REQUIRED')
+          ? pending.reason === 'current_question'
+            ? 'CURRENT_QUESTION_REQUIRED'
+            : 'SECTION_PRACTICE_REQUIRED'
           : 'PARALLEL_CHECK_REQUIRED',
         message: sectionPending
-          ? (pending.reason === 'current_question'
+          ? pending.reason === 'current_question'
             ? 'Answer this question correctly, explain it on the board and use Retest, or override.'
-            : 'This section unlocks after ' + pending.required + ' correct answers. Currently ' + pending.correct + '.')
+            : 'This section unlocks after ' +
+              pending.required +
+              ' correct answers. Currently ' +
+              pending.correct +
+              '.'
           : 'The student must solve this parallel check before moving on.',
         questionId: pending.id,
         correct: sectionPending ? pending.correct : undefined,
-        required: sectionPending ? pending.required : undefined
+        required: sectionPending ? pending.required : undefined,
       });
     }
     if (pending && body.force === true) {
@@ -627,27 +844,35 @@ router.post('/sessions/:sessionId/quiz/next', auth.loadSession, async function (
         questionId: pending.id,
         sectionId: sectionPending ? sectionPending.conceptId : undefined,
         forcedBy: req.user.id,
-        at: new Date().toISOString()
+        at: new Date().toISOString(),
       });
     }
     const questions = session.quiz.questions;
-    const index = questions.findIndex(function (question) { return question.id === session.quiz.currentQuestionId; });
+    const index = questions.findIndex(function (question) {
+      return question.id === session.quiz.currentQuestionId;
+    });
     const fixtureNextId = sectionPending ? null : temporaryPlannerFixture.nextQuestionId(session);
     const next = fixtureNextId
-      ? questions.find(function (question) { return question.id === fixtureNextId; })
+      ? questions.find(function (question) {
+          return question.id === fixtureNextId;
+        })
       : questions[index + 1];
 
     if (!next) {
       session.quiz.phase = 'complete';
       session.quiz.status = 'ended';
-      const completed = await db.updateSession(session.id, function () { return session; });
+      const completed = await db.updateSession(session.id, function () {
+        return session;
+      });
       realtime.publish(completed.id, 'quiz.completed', {});
       return res.json({ session: serializers.toTrainerSession(completed) });
     }
 
     session.quiz.currentQuestionId = next.id;
     session.quiz.phase = 'answering';
-    const updated = await db.updateSession(session.id, function () { return session; });
+    const updated = await db.updateSession(session.id, function () {
+      return session;
+    });
     realtime.publish(updated.id, 'quiz.question.changed', { currentQuestionId: next.id });
 
     return res.json({ session: serializers.toTrainerSession(updated) });
@@ -660,47 +885,57 @@ router.get('/sessions/:sessionId/quiz/drafts', auth.loadSession, function (req, 
   return res.json({ drafts: req.sessionRecord.quiz.drafts || [] });
 });
 
-router.post('/sessions/:sessionId/quiz/drafts/:draftId/approve', auth.loadSession, async function (req, res, next) {
-  try {
-    const session = req.sessionRecord;
-    session.quiz.drafts = session.quiz.drafts || [];
-    const index = session.quiz.drafts.findIndex(function (draft) { return draft.id === req.params.draftId; });
-    if (index === -1) return res.status(404).json({ error: 'DRAFT_NOT_FOUND' });
-
-    const draft = session.quiz.drafts[index];
-    const review = moderation.moderateDraft(draft);
-    if (!review.ok) {
-      return res.status(422).json({
-        error: 'DRAFT_REJECTED',
-        message: 'Draft failed content moderation: ' + review.reasons.join('; ')
+router.post(
+  '/sessions/:sessionId/quiz/drafts/:draftId/approve',
+  auth.loadSession,
+  async function (req, res, next) {
+    try {
+      const session = req.sessionRecord;
+      session.quiz.drafts = session.quiz.drafts || [];
+      const index = session.quiz.drafts.findIndex(function (draft) {
+        return draft.id === req.params.draftId;
       });
+      if (index === -1) return res.status(404).json({ error: 'DRAFT_NOT_FOUND' });
+
+      const draft = session.quiz.drafts[index];
+      const review = moderation.moderateDraft(draft);
+      if (!review.ok) {
+        return res.status(422).json({
+          error: 'DRAFT_REJECTED',
+          message: 'Draft failed content moderation: ' + review.reasons.join('; '),
+        });
+      }
+      session.quiz.drafts.splice(index, 1);
+      const approved = Object.assign({}, draft, {
+        id: 'q_' + Date.now(),
+        source: 'ai_draft',
+        status: 'active',
+      });
+      delete approved.note;
+      session.quiz.questions.push(approved);
+
+      const updated = await db.updateSession(session.id, function () {
+        return session;
+      });
+      realtime.publish(updated.id, 'quiz.draft.approved', { questionId: approved.id });
+
+      return res.json({ session: serializers.toTrainerSession(updated) });
+    } catch (error) {
+      return next(error);
     }
-    session.quiz.drafts.splice(index, 1);
-    const approved = Object.assign({}, draft, {
-      id: 'q_' + Date.now(),
-      source: 'ai_draft',
-      status: 'active'
-    });
-    delete approved.note;
-    session.quiz.questions.push(approved);
-
-    const updated = await db.updateSession(session.id, function () { return session; });
-    realtime.publish(updated.id, 'quiz.draft.approved', { questionId: approved.id });
-
-    return res.json({ session: serializers.toTrainerSession(updated) });
-  } catch (error) {
-    return next(error);
   }
-});
+);
 
 router.post('/sessions/:sessionId/quiz/reteach', auth.loadSession, async function (req, res, next) {
   try {
     const session = req.sessionRecord;
     session.quiz.phase = 'reteach';
-    const updated = await db.updateSession(session.id, function () { return session; });
+    const updated = await db.updateSession(session.id, function () {
+      return session;
+    });
     realtime.publish(updated.id, 'quiz.reteach.started', {
       questionId: session.quiz.currentQuestionId,
-      reason: (req.body || {}).reason || null
+      reason: (req.body || {}).reason || null,
     });
     return res.json({ session: serializers.toTrainerSession(updated) });
   } catch (error) {
@@ -713,8 +948,15 @@ router.post('/sessions/:sessionId/quiz/reteach', auth.loadSession, async functio
 router.post('/sessions/:sessionId/quiz/generate', auth.loadSession, async function (req, res) {
   const session = req.sessionRecord;
   const body = req.body || {};
-  const usedPrompts = session.quiz.questions.map(function (question) { return question.prompt; })
-    .concat((session.quiz.drafts || []).map(function (draft) { return draft.prompt; }));
+  const usedPrompts = session.quiz.questions
+    .map(function (question) {
+      return question.prompt;
+    })
+    .concat(
+      (session.quiz.drafts || []).map(function (draft) {
+        return draft.prompt;
+      })
+    );
   const count = Math.min(5, Math.max(1, Number(body.count) || 3));
 
   try {
@@ -726,16 +968,17 @@ router.post('/sessions/:sessionId/quiz/generate', auth.loadSession, async functi
       {
         count: count,
         templateId: body.templateId || null,
-        usedPrompts: usedPrompts
+        usedPrompts: usedPrompts,
       }
     );
 
     const candidates = generated.map(function (question, index) {
       return Object.assign({}, question, {
         id: 'draft_' + Date.now() + '_' + index + '_' + Math.random().toString(36).slice(2, 7),
-        note: question.source === 'fallback'
-          ? 'Local draft: configure Cloudflare Workers AI to generate with AI.'
-          : 'AI draft awaiting trainer approval.'
+        note:
+          question.source === 'fallback'
+            ? 'Local draft: configure Cloudflare Workers AI to generate with AI.'
+            : 'AI draft awaiting trainer approval.',
       });
     });
     const drafts = candidates.filter(function (draft) {
@@ -744,24 +987,26 @@ router.post('/sessions/:sessionId/quiz/generate', auth.loadSession, async functi
     const rejected = candidates.length - drafts.length;
 
     session.quiz.drafts = (session.quiz.drafts || []).concat(drafts);
-    const updated = await db.updateSession(session.id, function () { return session; });
+    const updated = await db.updateSession(session.id, function () {
+      return session;
+    });
 
     realtime.publish(updated.id, 'quiz.draft.generated', {
       count: drafts.length,
       rejected: rejected,
-      difficultyLevel: drafts[0] ? drafts[0].difficultyLevel : null
+      difficultyLevel: drafts[0] ? drafts[0].difficultyLevel : null,
     });
 
     return res.status(201).json({
       session: serializers.toTrainerSession(updated),
       drafts: drafts,
       rejected: rejected,
-      generationMode: drafts[0] ? drafts[0].source : null
+      generationMode: drafts[0] ? drafts[0].source : null,
     });
   } catch (failure) {
     return res.status(failure.status || 502).json({
       error: failure.code || 'QUIZ_GENERATION_FAILED',
-      message: failure.message
+      message: failure.message,
     });
   }
 });
@@ -773,36 +1018,58 @@ router.post('/sessions/:sessionId/quiz/new-check', auth.loadSession, async funct
   const session = req.sessionRecord;
   const body = req.body || {};
   const questions = session.quiz.questions;
-  const usedPrompts = questions.map(function (question) {
-    return question.prompt || question.stem || '';
-  }).filter(Boolean);
+  const usedPrompts = questions
+    .map(function (question) {
+      return question.prompt || question.stem || '';
+    })
+    .filter(Boolean);
 
-  const currentQuestion = questions.find(function (question) {
-    return question.id === (body.questionId || session.quiz.currentQuestionId);
-  }) || questions[questions.length - 1] || null;
-  const concept = String(body.concept || body.topicId || (currentQuestion && (
-    currentQuestion.concept || currentQuestion.topicId || currentQuestion.prompt || currentQuestion.stem
-  )) || session.topicId || session.title || '').trim();
+  const currentQuestion =
+    questions.find(function (question) {
+      return question.id === (body.questionId || session.quiz.currentQuestionId);
+    }) ||
+    questions[questions.length - 1] ||
+    null;
+  const concept = String(
+    body.concept ||
+      body.topicId ||
+      (currentQuestion &&
+        (currentQuestion.concept ||
+          currentQuestion.topicId ||
+          currentQuestion.prompt ||
+          currentQuestion.stem)) ||
+      session.topicId ||
+      session.title ||
+      ''
+  ).trim();
   if (!concept) {
     return res.status(400).json({
       error: 'MISSING_CONCEPT',
-      message: 'Send concept or topicId, or have a current question to check.'
+      message: 'Send concept or topicId, or have a current question to check.',
     });
   }
 
-  const difficulty = body.difficulty || (session.quiz && session.quiz.currentDifficultyLevel) ||
-    session.currentLevel || session.difficultyLevel ||
+  const difficulty =
+    body.difficulty ||
+    (session.quiz && session.quiz.currentDifficultyLevel) ||
+    session.currentLevel ||
+    session.difficultyLevel ||
     quizGenerator.difficultyLabel(quizGenerator.difficultyForMastery(session.mastery));
 
   try {
     const student = await db.findUserById(session.studentId);
     const generated = await aiCurriculumService.generateParallelQuestion(
-      student, concept, difficulty, {
+      student,
+      concept,
+      difficulty,
+      {
         usedPrompts: usedPrompts,
-        allowFallback: body.allowFallback
+        allowFallback: body.allowFallback,
       }
     );
-    const options = generated.options.map(function (option) { return option.text; });
+    const options = generated.options.map(function (option) {
+      return option.text;
+    });
     const answerIndex = generated.options.findIndex(function (option) {
       return option.id === generated.correctOptionId;
     });
@@ -825,7 +1092,7 @@ router.post('/sessions/:sessionId/quiz/new-check', auth.loadSession, async funct
       source: generated.source,
       status: 'active',
       requiresCorrectAnswer: true,
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
     };
 
     if (body.replace === true && currentQuestion) {
@@ -845,25 +1112,27 @@ router.post('/sessions/:sessionId/quiz/new-check', auth.loadSession, async funct
     session.quiz.phase = 'recheck';
     session.quiz.status = session.quiz.status === 'live' ? 'live' : session.quiz.status;
 
-    const updated = await db.updateSession(session.id, function () { return session; });
+    const updated = await db.updateSession(session.id, function () {
+      return session;
+    });
     /* No answer key or correctness in the shared realtime payload. */
     realtime.publish(updated.id, 'quiz.check.added', {
       currentQuestionId: question.id,
       questionId: question.id,
       concept: concept,
       requiresCorrectAnswer: true,
-      difficultyLevel: question.difficultyLevel
+      difficultyLevel: question.difficultyLevel,
     });
 
     return res.status(201).json({
       session: serializers.toTrainerSession(updated),
       questionId: question.id,
-      generationMode: generated.source
+      generationMode: generated.source,
     });
   } catch (failure) {
     return res.status(failure.status || 502).json({
       error: failure.code || 'QUIZ_GENERATION_FAILED',
-      message: failure.message
+      message: failure.message,
     });
   }
 });
@@ -884,7 +1153,7 @@ router.post('/slots', async function (req, res) {
   } catch (error) {
     return res.status(error.status || 400).json({
       error: error.code || 'SLOT_FAILED',
-      message: error.message
+      message: error.message,
     });
   }
 });
@@ -895,7 +1164,7 @@ router.delete('/slots/:slotId', async function (req, res) {
   } catch (error) {
     return res.status(error.status || 400).json({
       error: error.code || 'SLOT_FAILED',
-      message: error.message
+      message: error.message,
     });
   }
 });
@@ -905,7 +1174,7 @@ router.get('/schedule/week', async function (req, res, next) {
     const start = req.query.start || new Date().toISOString().slice(0, 10);
     const sessions = await sessionsFor(req.user);
     return res.json({
-      schedule: await slotService.weekView(req.user, start, sessions, new Date().toISOString())
+      schedule: await slotService.weekView(req.user, start, sessions, new Date().toISOString()),
     });
   } catch (error) {
     return next(error);
@@ -915,7 +1184,8 @@ router.get('/schedule/week', async function (req, res, next) {
 router.get('/schedule', async function (req, res, next) {
   try {
     const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.query.month || ''))
-      ? String(req.query.month) : currentPeriod();
+      ? String(req.query.month)
+      : currentPeriod();
     const sessions = await sessionsFor(req.user);
     return res.json({ schedule: await slotService.monthView(req.user, month, sessions) });
   } catch (error) {
@@ -936,14 +1206,18 @@ router.put('/students/:studentId/curriculum', async function (req, res, next) {
       return session.studentId === student.id;
     });
     if (!assigned && req.user.role !== 'founder') {
-      return res.status(403).json({ error: 'FORBIDDEN', message: 'Student is not on your roster.' });
+      return res
+        .status(403)
+        .json({ error: 'FORBIDDEN', message: 'Student is not on your roster.' });
     }
 
     try {
       const profile = await curriculumRepository.upsert(student.id, req.body || {}, req.user.id);
       return res.json({ curriculum: profile, adapter: curriculumRepository.adapterName() });
     } catch (error) {
-      return res.status(error.status || 400).json({ error: error.code || 'INVALID_CURRICULUM', message: error.message });
+      return res
+        .status(error.status || 400)
+        .json({ error: error.code || 'INVALID_CURRICULUM', message: error.message });
     }
   } catch (error) {
     return next(error);
@@ -955,11 +1229,10 @@ router.put('/students/:studentId/curriculum', async function (req, res, next) {
 router.put('/students/:studentId/subject', async function (req, res, next) {
   try {
     const requested = subjectCatalog.normalize((req.body || {}).subject);
-    if (req.user.role === 'trainer' &&
-        subjectCatalog.normalize(req.user.subject) !== requested) {
+    if (req.user.role === 'trainer' && subjectCatalog.normalize(req.user.subject) !== requested) {
       return res.status(403).json({
         error: 'FORBIDDEN_SUBJECT',
-        message: 'You can assign students only in your own field.'
+        message: 'You can assign students only in your own field.',
       });
     }
     const student = await db.findUserById(req.params.studentId);
@@ -971,7 +1244,9 @@ router.put('/students/:studentId/subject', async function (req, res, next) {
       return session.studentId === student.id;
     });
     if (!assigned && req.user.role !== 'founder') {
-      return res.status(403).json({ error: 'FORBIDDEN', message: 'Student is not on your roster.' });
+      return res
+        .status(403)
+        .json({ error: 'FORBIDDEN', message: 'Student is not on your roster.' });
     }
     const result = await subjectService.setForStudent(student.id, requested, req.user.id);
     return res.json(result);
@@ -990,7 +1265,9 @@ router.post('/copilot/query', async function (req, res, next) {
     if (body.sessionId) {
       const session = await db.findSession(body.sessionId);
       if (!session || !auth.canAccessSession(req.user, session)) {
-        return res.status(403).json({ error: 'FORBIDDEN', message: 'You are not assigned to this session.' });
+        return res
+          .status(403)
+          .json({ error: 'FORBIDDEN', message: 'You are not assigned to this session.' });
       }
       studentId = session.studentId;
     } else if (body.studentId) {
@@ -1003,7 +1280,9 @@ router.post('/copilot/query', async function (req, res, next) {
         return session.studentId === student.id;
       });
       if (!assigned && req.user.role !== 'founder') {
-        return res.status(403).json({ error: 'FORBIDDEN', message: 'Student is not on your roster.' });
+        return res
+          .status(403)
+          .json({ error: 'FORBIDDEN', message: 'Student is not on your roster.' });
       }
       studentId = student.id;
     }
@@ -1013,7 +1292,7 @@ router.post('/copilot/query', async function (req, res, next) {
       sessionId: body.sessionId || null,
       /* A trainer's own field is authoritative. Founder may use any field. */
       subject: req.user.role === 'trainer' ? req.user.subject : undefined,
-      actor: req.user
+      actor: req.user,
     });
     return res.json({ reply: result.reply, source: result.source });
   } catch (error) {

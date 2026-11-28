@@ -6,8 +6,8 @@
    Share, the board opens full-screen for the student and only board content is
    relayed over the session-scoped /board/ink endpoint. A trainer can paste a
    screenshot from the planner (or choose an image file), so practice questions
-   can be shown without exposing the private planner, answer keys, hints or
-   trainer notes. Leaving full screen always closes the board completely.
+   can be shown without exposing the private planner or any hidden teaching
+   material. Leaving full screen always closes the board completely.
    ========================================================================== */
 (function () {
   'use strict';
@@ -17,8 +17,8 @@
   if (!overlay || !canvas) return;
 
   var ctx = canvas.getContext('2d');
-  var toggle = document.getElementById('fullBoardToggle') ||
-    document.getElementById('fullBoardToggleStudent');
+  var toggle =
+    document.getElementById('fullBoardToggle') || document.getElementById('fullBoardToggleStudent');
   var shareBtn = document.getElementById('fullBoardShare');
   var pasteBtn = document.getElementById('fullBoardPaste');
   var fileInput = document.getElementById('fullBoardFile');
@@ -54,24 +54,44 @@
 
   var params = new URLSearchParams(window.location.search);
   var client = window.mathifyClassroomApi || {};
-  var studentView = params.get('view') === 'student' || params.get('role') === 'student' ||
+  var studentView =
+    params.get('view') === 'student' ||
+    params.get('role') === 'student' ||
     client.role === 'student';
-  var role = studentView ? 'student' :
-    (client.role || params.get('role') ||
-      (window.MATHIFY_USER && window.MATHIFY_USER.role) || null);
+  var role = studentView
+    ? 'student'
+    : client.role ||
+      params.get('role') ||
+      (window.MATHIFY_USER && window.MATHIFY_USER.role) ||
+      null;
   var trainer = role === 'trainer' || role === 'founder';
-  var sessionId = window.MATHIFY_SESSION_ID || params.get('session') ||
-    params.get('sessionId') || null;
+  var sessionId =
+    window.MATHIFY_SESSION_ID || params.get('session') || params.get('sessionId') || null;
   var api = window.mathifyClassroomApi;
 
   var COLORS = {
-    ink: '#0E1420', coral: '#FF5B2E', teal: '#12968C', amber: '#B4740B',
-    blue: '#2563EB', violet: '#7C3AED', green: '#15803D', pink: '#DB2777',
-    orange: '#EA580C', slate: '#475569', paper: '#FFFFFF'
+    ink: '#0E1420',
+    coral: '#FF5B2E',
+    teal: '#12968C',
+    amber: '#B4740B',
+    blue: '#2563EB',
+    violet: '#7C3AED',
+    green: '#15803D',
+    pink: '#DB2777',
+    orange: '#EA580C',
+    slate: '#475569',
+    paper: '#FFFFFF',
   };
   var SHAPE_TOOLS = [
-    'square', 'rectangle', 'circle', 'triangle', 'diamond',
-    'pentagon', 'hexagon', 'star', 'parallelogram'
+    'square',
+    'rectangle',
+    'circle',
+    'triangle',
+    'diamond',
+    'pentagon',
+    'hexagon',
+    'star',
+    'parallelogram',
   ];
   var LINE_TOOLS = ['line', 'arrow', 'double-arrow', 'dashed', 'dotted'];
   var SHAPES = SHAPE_TOOLS.concat(LINE_TOOLS);
@@ -106,11 +126,220 @@
   var sharing = false;
   var since = 0;
   var imageCount = 0;
+  /* Dynamic pages are owned by MathifyCanvasStore. Each page keeps a replayable
+     delta log locally, so a whole-stroke erase or an undo survives a reload.
+     Without the store the board still works, but only on this device. */
+  var pages = [];
+  var currentPage = null;
+  var pageDeltas = {};
+  var recycleBins = {};
+  var deltaSeq = 0;
+  var pagesHydrated = false;
 
   function say(message) {
     if (!statusNode) return;
     statusNode.textContent = message || '';
     statusNode.hidden = !message;
+  }
+
+  /* ------------------------------------------------------------ page engine
+     Store access is resolved at call time: the store script may load after the
+     board script, and an absent store means local-only, never a silent write. */
+  function canvasStore() {
+    return window.MathifyCanvasStore || null;
+  }
+
+  function safeId(value) {
+    var id = String(value == null ? '' : value).replace(/[^A-Za-z0-9_-]/g, '');
+    return id.slice(0, 96) || null;
+  }
+
+  function pageKey(page) {
+    if (!page || typeof page !== 'object') return null;
+    var value = page.id || page.pageId || page._id;
+    if (value == null && page.number != null) value = 'page-' + page.number;
+    return value == null ? null : String(value);
+  }
+
+  function currentPageId() {
+    return currentPage && currentPage.id ? String(currentPage.id) : null;
+  }
+
+  function coerceDelta(entry) {
+    if (!entry || typeof entry !== 'object' || entry.op || !Array.isArray(entry.points)) {
+      return entry;
+    }
+    /* Older page records can hold a bare stroke. Treat it as a draw delta. */
+    return {
+      id: entry.id || nextDeltaId('ink'),
+      op: 'draw',
+      tool: entry.tool || 'pen',
+      color: entry.color || 'ink',
+      weight: entry.weight || 'normal',
+      points: entry.points,
+    };
+  }
+
+  function normalizePage(page) {
+    if (!page || typeof page !== 'object') return null;
+    var id = pageKey(page) || 'local-' + Date.now() + '_' + pages.length;
+    var raw = page.strokes || page.deltas || page.log || page.ink;
+    return {
+      id: id,
+      number: Number(page.number || page.page || page.currentPage) || 0,
+      quizId: safeId(page.quizId || page.quiz_id || page.questionId || page.question_id),
+      deltas: Array.isArray(raw) ? raw.map(coerceDelta) : [],
+      local: Boolean(page.local),
+      raw: page,
+    };
+  }
+
+  function findPage(id) {
+    var key = id == null ? null : String(id);
+    for (var i = 0; i < pages.length; i += 1) {
+      if (pages[i] && pages[i].id === key) return pages[i];
+    }
+    return null;
+  }
+
+  function recycleBin(pageId) {
+    if (!recycleBins[pageId]) recycleBins[pageId] = {};
+    return recycleBins[pageId];
+  }
+
+  function nextDeltaId(prefix) {
+    deltaSeq += 1;
+    return prefix + '_' + Date.now().toString(36) + '_' + deltaSeq;
+  }
+
+  function itemId(item) {
+    var inner = item && (item.ink || item.image || item);
+    var id = inner && (inner.id || inner.questionId);
+    return id == null ? null : String(id);
+  }
+
+  /* Draw deltas carry the three ink fields plus the points. A screenshot or a
+     stem-only question card uses tool 'image' with its own bounded payload. */
+  function itemDrawDelta(item, fresh) {
+    if (!item) return null;
+    var inner = item.ink || item.image || item;
+    var id = itemId(item) || nextDeltaId('ink');
+    /* A redo or a transform paints the same pixels again. It needs a new log
+       id, otherwise the append dedupe would treat it as the original draw. */
+    if (fresh) {
+      id = nextDeltaId('ink');
+      inner.id = id;
+    } else if (!inner.id) inner.id = id;
+    var delta = {
+      id: id,
+      op: 'draw',
+      tool: inner.tool || (item.kind === 'image' ? 'image' : 'pen'),
+      color: inner.color || 'ink',
+      weight: inner.weight || 'normal',
+      points: Array.isArray(inner.points) ? clonePoints(inner.points) : [],
+    };
+    if (item.kind === 'image' && inner.data) {
+      delta.image = {
+        id: inner.id,
+        data: inner.data,
+        x: inner.x,
+        y: inner.y,
+        w: inner.w,
+        h: inner.h,
+      };
+    }
+    return delta;
+  }
+
+  function syncPageIndicator() {
+    var indicator = document.getElementById('boardPageIndicator');
+    if (!indicator) return;
+    var at = -1;
+    for (var i = 0; i < pages.length; i += 1) {
+      if (pages[i] && pages[i].id === currentPageId()) {
+        at = i;
+        break;
+      }
+    }
+    var number = currentPage && currentPage.number ? currentPage.number : at >= 0 ? at + 1 : 1;
+    indicator.textContent = 'Page ' + number + ' of ' + (pages.length || 1);
+  }
+
+  /* Rebuild items from the ordered delta log. Erase keeps removed strokes in a
+     recycle bin with their original index; undo puts them back there. */
+  function replayPage(page) {
+    var normalized = normalizePage(page);
+    if (!normalized) return;
+    var bin = recycleBin(normalized.id);
+    items = [];
+    selection = [];
+    redoStack = [];
+    deleteUndo = [];
+    deleteRedo = [];
+    imageCount = 0;
+    var log = pageDeltas[normalized.id] || normalized.deltas;
+    log.forEach(function (delta) {
+      if (!delta || typeof delta !== 'object') return;
+      var ids = Array.isArray(delta.targetIds)
+        ? delta.targetIds.map(function (id) {
+            return String(id);
+          })
+        : [];
+      if (delta.op === 'draw') {
+        var item = null;
+        if (delta.tool === 'image' && delta.image && delta.image.data) {
+          item = {
+            kind: 'image',
+            image: {
+              id: delta.image.id || delta.id,
+              data: delta.image.data,
+              x: Number(delta.image.x) || 0,
+              y: Number(delta.image.y) || 0,
+              w: Number(delta.image.w) || 0.1,
+              h: Number(delta.image.h) || 0.1,
+            },
+          };
+        } else {
+          var ink = {
+            id: delta.id,
+            tool: delta.tool || 'pen',
+            color: delta.color || 'ink',
+            weight: delta.weight || 'normal',
+            points: Array.isArray(delta.points) ? clonePoints(delta.points) : [],
+          };
+          if (ink.points.length) item = { kind: 'stroke', ink: ink };
+        }
+        if (
+          item &&
+          !items.some(function (existing) {
+            return itemId(existing) === itemId(item);
+          })
+        ) {
+          items.push(item);
+          if (item.kind === 'image') imageCount += 1;
+        }
+      } else if (delta.op === 'erase') {
+        ids.forEach(function (id) {
+          for (var i = items.length - 1; i >= 0; i -= 1) {
+            if (itemId(items[i]) !== id) continue;
+            bin[id] = { index: i, item: items[i] };
+            items.splice(i, 1);
+            break;
+          }
+        });
+      } else if (delta.op === 'undo') {
+        ids.forEach(function (id) {
+          var entry = bin[id];
+          if (!entry) return;
+          items.splice(Math.min(entry.index, items.length), 0, entry.item);
+          delete bin[id];
+        });
+      }
+    });
+    pageDeltas[normalized.id] = log;
+    if (page) page.deltas = log;
+    syncPageIndicator();
+    redraw();
   }
 
   function fit() {
@@ -172,8 +401,7 @@
     var y1 = a[1] * h;
     var x2 = b[0] * w;
     var y2 = b[1] * h;
-    var dash = stroke.tool === 'dashed' ? [10, 7]
-      : (stroke.tool === 'dotted' ? [1, 7] : []);
+    var dash = stroke.tool === 'dashed' ? [10, 7] : stroke.tool === 'dotted' ? [1, 7] : [];
     ctx.setLineDash(dash);
     ctx.beginPath();
     if (LINE_TOOLS.indexOf(stroke.tool) !== -1) {
@@ -210,27 +438,43 @@
     } else if (stroke.tool === 'circle') {
       ctx.ellipse(cx, cy, bw / 2, bh / 2, 0, 0, Math.PI * 2);
     } else if (stroke.tool === 'triangle') {
-      drawPolygon([[cx, top], [right, bottom], [left, bottom]]);
+      drawPolygon([
+        [cx, top],
+        [right, bottom],
+        [left, bottom],
+      ]);
       ctx.setLineDash([]);
       return;
     } else if (stroke.tool === 'diamond') {
-      drawPolygon([[cx, top], [right, cy], [cx, bottom], [left, cy]]);
+      drawPolygon([
+        [cx, top],
+        [right, cy],
+        [cx, bottom],
+        [left, cy],
+      ]);
       ctx.setLineDash([]);
       return;
     } else if (stroke.tool === 'parallelogram') {
       var skew = bw * 0.22;
-      drawPolygon([[left + skew, top], [right, top], [right - skew, bottom], [left, bottom]]);
+      drawPolygon([
+        [left + skew, top],
+        [right, top],
+        [right - skew, bottom],
+        [left, bottom],
+      ]);
       ctx.setLineDash([]);
       return;
     } else if (stroke.tool === 'pentagon' || stroke.tool === 'hexagon' || stroke.tool === 'star') {
-      var count = stroke.tool === 'pentagon' ? 5 : (stroke.tool === 'hexagon' ? 6 : 10);
+      var count = stroke.tool === 'pentagon' ? 5 : stroke.tool === 'hexagon' ? 6 : 10;
       var rotation = stroke.tool === 'hexagon' ? Math.PI / 6 : -Math.PI / 2;
       var vertices = [];
       for (var i = 0; i < count; i += 1) {
-        var angle = rotation + i * Math.PI * 2 / count;
+        var vertexAngle = rotation + (i * Math.PI * 2) / count;
         var radius = stroke.tool === 'star' && i % 2 ? 0.45 : 1;
-        vertices.push([cx + Math.cos(angle) * bw / 2 * radius,
-          cy + Math.sin(angle) * bh / 2 * radius]);
+        vertices.push([
+          cx + ((Math.cos(vertexAngle) * bw) / 2) * radius,
+          cy + ((Math.sin(vertexAngle) * bh) / 2) * radius,
+        ]);
       }
       drawPolygon(vertices);
       ctx.setLineDash([]);
@@ -294,8 +538,10 @@
       var image = item.image || item;
       if (!image || typeof image.x !== 'number') return null;
       return {
-        left: image.x, top: image.y,
-        right: image.x + (image.w || 0), bottom: image.y + (image.h || 0)
+        left: image.x,
+        top: image.y,
+        right: image.x + (image.w || 0),
+        bottom: image.y + (image.h || 0),
       };
     }
     var ink = item.ink || item;
@@ -336,7 +582,7 @@
       ['top-left', bounds.left, bounds.top],
       ['top-right', bounds.right, bounds.top],
       ['bottom-left', bounds.left, bounds.bottom],
-      ['bottom-right', bounds.right, bounds.bottom]
+      ['bottom-right', bounds.right, bounds.bottom],
     ];
   }
 
@@ -351,7 +597,8 @@
       if (!bounds) return;
       var pad = 0.008;
       ctx.strokeRect(
-        (bounds.left - pad) * width, (bounds.top - pad) * height,
+        (bounds.left - pad) * width,
+        (bounds.top - pad) * height,
         (bounds.right - bounds.left + pad * 2) * width,
         (bounds.bottom - bounds.top + pad * 2) * height
       );
@@ -441,7 +688,9 @@
       drawLaser({ points: active.points, expires: Infinity, duration: 1 }, Date.now());
     } else if (active) drawStroke(active);
     var now = Date.now();
-    var living = laserItems.filter(function (trail) { return drawLaser(trail, now); });
+    var living = laserItems.filter(function (trail) {
+      return drawLaser(trail, now);
+    });
     if (living.length !== laserItems.length) laserItems = living;
     drawSelectionOutlines(width, height);
     ctx.restore();
@@ -454,7 +703,7 @@
        unscaled drawing buffer so ink, selection and resize stay accurate. */
     return [
       ((event.clientX - rect.left) / zoom - pan.x) / canvas.clientWidth,
-      ((event.clientY - rect.top) / zoom - pan.y) / canvas.clientHeight
+      ((event.clientY - rect.top) / zoom - pan.y) / canvas.clientHeight,
     ];
   }
 
@@ -463,8 +712,13 @@
     for (var i = items.length - 1; i >= 0; i -= 1) {
       var bounds = itemBounds(items[i]);
       if (!bounds) continue;
-      if (p[0] >= bounds.left - pad && p[0] <= bounds.right + pad &&
-          p[1] >= bounds.top - pad && p[1] <= bounds.bottom + pad) return items[i];
+      if (
+        p[0] >= bounds.left - pad &&
+        p[0] <= bounds.right + pad &&
+        p[1] >= bounds.top - pad &&
+        p[1] <= bounds.bottom + pad
+      )
+        return items[i];
     }
     return null;
   }
@@ -473,7 +727,7 @@
      over them. Distance is measured in unzoomed canvas pixels so the hit area
      matches the drawn stroke at every board zoom level. */
   function eraserRadius() {
-    return (WIDTHS.eraser * 0.5) + 5;
+    return WIDTHS.eraser * 0.5 + 5;
   }
 
   function distanceSqToSegment(px, py, ax, ay, bx, by) {
@@ -503,20 +757,38 @@
     if (SHAPES.indexOf(stroke.tool) !== -1) {
       var bounds = itemBounds(item);
       if (!bounds) return false;
-      return px >= bounds.left * width - radius && px <= bounds.right * width + radius &&
-        py >= bounds.top * height - radius && py <= bounds.bottom * height + radius;
+      return (
+        px >= bounds.left * width - radius &&
+        px <= bounds.right * width + radius &&
+        py >= bounds.top * height - radius &&
+        py <= bounds.bottom * height + radius
+      );
     }
     var radiusSq = radius * radius;
     for (var i = 0; i < stroke.points.length - 1; i += 1) {
-      if (distanceSqToSegment(
-        px, py,
-        stroke.points[i][0] * width, stroke.points[i][1] * height,
-        stroke.points[i + 1][0] * width, stroke.points[i + 1][1] * height
-      ) <= radiusSq) return true;
+      if (
+        distanceSqToSegment(
+          px,
+          py,
+          stroke.points[i][0] * width,
+          stroke.points[i][1] * height,
+          stroke.points[i + 1][0] * width,
+          stroke.points[i + 1][1] * height
+        ) <= radiusSq
+      )
+        return true;
     }
     var only = stroke.points[0];
-    return distanceSqToSegment(px, py, only[0] * width, only[1] * height,
-      only[0] * width, only[1] * height) <= radiusSq;
+    return (
+      distanceSqToSegment(
+        px,
+        py,
+        only[0] * width,
+        only[1] * height,
+        only[0] * width,
+        only[1] * height
+      ) <= radiusSq
+    );
   }
 
   function eraseAt(p) {
@@ -534,8 +806,7 @@
   }
 
   function resizeCursor(handle) {
-    return handle === 'top-right' || handle === 'bottom-left'
-      ? 'nesw-resize' : 'nwse-resize';
+    return handle === 'top-right' || handle === 'bottom-left' ? 'nesw-resize' : 'nwse-resize';
   }
 
   function resizeHandleAt(p) {
@@ -548,14 +819,16 @@
     var padY = 14 / ((canvas.clientHeight || 1) * zoom);
     var corners = selectionCorners(bounds);
     for (var i = 0; i < corners.length; i += 1) {
-      if (Math.abs(p[0] - corners[i][1]) <= padX &&
-          Math.abs(p[1] - corners[i][2]) <= padY) return corners[i][0];
+      if (Math.abs(p[0] - corners[i][1]) <= padX && Math.abs(p[1] - corners[i][2]) <= padY)
+        return corners[i][0];
     }
     return null;
   }
 
   function clonePoints(points) {
-    return points.map(function (p) { return [p[0], p[1]]; });
+    return points.map(function (p) {
+      return [p[0], p[1]];
+    });
   }
 
   function selectionEntries() {
@@ -568,7 +841,7 @@
         y: typeof inner.y === 'number' ? inner.y : null,
         w: inner.w,
         h: inner.h,
-        points: inner.points ? clonePoints(inner.points) : null
+        points: inner.points ? clonePoints(inner.points) : null,
       };
     });
   }
@@ -579,8 +852,11 @@
     if (!trainer || !sharing || !sessionId || !api || typeof api.pushBoardInk !== 'function') {
       return Promise.resolve(false);
     }
-    return api.pushBoardInk(sessionId, Object.assign({ type: type }, extra || {}))
-      .then(function () { return true; })
+    return api
+      .pushBoardInk(sessionId, Object.assign({ type: type }, extra || {}))
+      .then(function () {
+        return true;
+      })
       .catch(function (error) {
         say('Sharing failed: ' + (error && error.message ? error.message : 'offline'));
         return false;
@@ -594,8 +870,8 @@
          on a desktop, while pointer maths still works in local CSS pixels. */
       pan: {
         x: pan.x / (canvas.clientWidth || 1),
-        y: pan.y / (canvas.clientHeight || 1)
-      }
+        y: pan.y / (canvas.clientHeight || 1),
+      },
     };
   }
 
@@ -607,24 +883,211 @@
     push('view', { view: viewPayload(), page: 1 });
   }
 
+  /* A move or resize is expressed as erase-then-draw with the same ids so the
+     replay log stays a delta log instead of a page overwrite. */
+  function recordTransform(changed) {
+    if (!changed || !changed.length) return;
+    var ids = changed.map(itemId).filter(Boolean);
+    if (!ids.length) return;
+    recordDelta({ id: nextDeltaId('erase'), op: 'erase', targetIds: ids });
+    changed.forEach(function (item) {
+      recordDelta(itemDrawDelta(item, true));
+    });
+  }
+
+  function recordDelta(delta) {
+    if (!delta || !trainer) return;
+    var id = currentPageId();
+    if (!id) return;
+    var page = findPage(id);
+    var log = pageDeltas[id] || (pageDeltas[id] = []);
+    if (
+      delta.id &&
+      log.some(function (entry) {
+        return entry && entry.id === delta.id;
+      })
+    )
+      return;
+    log.push(delta);
+    if (page) page.deltas = log;
+    appendPageStrokes(id, [delta]);
+  }
+
+  /* Only deltas are appended. The server page is never sent back wholesale,
+     and a local-only page never reaches the store at all. */
+  function appendPageStrokes(pageId, deltas) {
+    if (!trainer || !Array.isArray(deltas) || !deltas.length) return Promise.resolve();
+    var id = String(pageId || currentPageId() || '');
+    if (!id) return Promise.resolve();
+    var page = findPage(id);
+    if (page && page.local) return Promise.resolve();
+    var store = canvasStore();
+    if (!store || typeof store.appendStrokes !== 'function' || !sessionId) {
+      return Promise.resolve();
+    }
+    return Promise.resolve(store.appendStrokes(id, deltas))
+      .then(function (result) {
+        if (result) {
+          var raw = result && result.page ? result.page : result;
+          var updated = normalizePage(raw);
+          if (updated && updated.id === id) {
+            var extra = updated.deltas.length > pageDeltas[id].length;
+            pageDeltas[id] = updated.deltas.slice();
+            if (extra && currentPageId() === id) replayPage(currentPage);
+          }
+        }
+        return undefined;
+      })
+      .catch(function (error) {
+        say('Board strokes could not be saved: ' + ((error && error.message) || 'offline'));
+        return undefined;
+      });
+  }
+
+  function addPage(quizIdToEmbed) {
+    if (!trainer) return Promise.resolve(null);
+    var qid = safeId(quizIdToEmbed);
+    var store = canvasStore();
+    if (!store || typeof store.addPage !== 'function' || !sessionId) {
+      var local = {
+        id: 'local-' + Date.now() + '_' + pages.length,
+        number: pages.length + 1,
+        quizId: qid,
+        deltas: [],
+        local: true,
+      };
+      pages.push(local);
+      pageDeltas[local.id] = [];
+      recycleBins[local.id] = {};
+      currentPage = local;
+      replayPage(local);
+      say('New page added on this device only.');
+      return Promise.resolve(local);
+    }
+    return Promise.resolve(store.addPage(qid))
+      .then(function (result) {
+        var raw = result && result.page ? result.page : result;
+        var normalized = normalizePage(raw);
+        if (!normalized) return null;
+        if (!findPage(normalized.id)) pages.push(normalized);
+        pageDeltas[normalized.id] = normalized.deltas.slice();
+        recycleBins[normalized.id] = {};
+        currentPage = normalized;
+        replayPage(normalized);
+        say('New board page added.');
+        return normalized;
+      })
+      .catch(function (error) {
+        say('The new page could not be saved: ' + ((error && error.message) || 'offline'));
+        return null;
+      });
+  }
+
+  function hydratePages(list) {
+    var previousId = currentPageId();
+    pages = [];
+    pageDeltas = {};
+    recycleBins = {};
+    var incoming = Array.isArray(list) ? list : (list && list.pages) || [];
+    incoming.forEach(function (page) {
+      var normalized = normalizePage(page);
+      if (!normalized || findPage(normalized.id)) return;
+      pages.push(normalized);
+      pageDeltas[normalized.id] = normalized.deltas.slice();
+      recycleBins[normalized.id] = {};
+    });
+    if (!pages.length) {
+      var local = { id: 'local-page-1', number: 1, quizId: null, deltas: [], local: true };
+      pages.push(local);
+      pageDeltas[local.id] = [];
+      recycleBins[local.id] = {};
+    }
+    currentPage = findPage(previousId) || pages[0];
+    replayPage(currentPage);
+  }
+
+  function applyRemotePage(page) {
+    var normalized = normalizePage(page);
+    if (!normalized) return;
+    var existing = findPage(normalized.id);
+    if (existing) {
+      existing.raw = normalized.raw;
+      existing.number = normalized.number || existing.number;
+      existing.quizId = normalized.quizId || existing.quizId;
+      existing.deltas = normalized.deltas.slice();
+      pageDeltas[normalized.id] = existing.deltas.slice();
+    } else {
+      pages.push(normalized);
+      pageDeltas[normalized.id] = normalized.deltas.slice();
+      recycleBins[normalized.id] = recycleBins[normalized.id] || {};
+    }
+    if (!currentPage || currentPage.id === normalized.id) {
+      currentPage = existing || normalized;
+      replayPage(currentPage);
+    }
+    syncPageIndicator();
+  }
+
+  function applyRemoteStrokes(pageId, deltas) {
+    var id = String(pageId || '');
+    if (!id || !Array.isArray(deltas) || !deltas.length) return;
+    var page = findPage(id);
+    if (!page) {
+      page = { id: id, number: pages.length + 1, quizId: null, deltas: [], local: false };
+      pages.push(page);
+    }
+    var log = pageDeltas[id] || (pageDeltas[id] = []);
+    var added = false;
+    deltas.forEach(function (entry) {
+      var delta = coerceDelta(entry);
+      if (!delta || typeof delta !== 'object') return;
+      if (
+        delta.id &&
+        log.some(function (item) {
+          return item && item.id === delta.id;
+        })
+      )
+        return;
+      log.push(delta);
+      added = true;
+    });
+    page.deltas = log;
+    if (added && currentPageId() === id) replayPage(page);
+    else syncPageIndicator();
+  }
+
   function snapshotPayload() {
     return {
       items: items,
-      strokes: items.filter(function (item) { return item.kind !== 'image'; })
-        .map(function (item) { return item.ink || item; }),
-      view: viewPayload()
+      strokes: items
+        .filter(function (item) {
+          return item.kind !== 'image';
+        })
+        .map(function (item) {
+          return item.ink || item;
+        }),
+      view: viewPayload(),
+      pageId: currentPageId(),
     };
   }
 
   function capturePointer(event) {
     if (canvas.setPointerCapture) {
-      try { canvas.setPointerCapture(event.pointerId); } catch (error) { /* synthetic pointer */ }
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch (error) {
+        /* synthetic pointer */
+      }
     }
   }
 
   function releasePointer(event) {
     if (canvas.releasePointerCapture) {
-      try { canvas.releasePointerCapture(event.pointerId); } catch (error) { /* synthetic pointer */ }
+      try {
+        canvas.releasePointerCapture(event.pointerId);
+      } catch (error) {
+        /* synthetic pointer */
+      }
     }
   }
 
@@ -636,8 +1099,11 @@
 
     if (tool === 'hand') {
       panDrag = {
-        id: event.pointerId, x: event.clientX, y: event.clientY,
-        panX: pan.x, panY: pan.y
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        panX: pan.x,
+        panY: pan.y,
       };
       overlay.classList.add('is-panning');
       capturePointer(event);
@@ -662,9 +1128,12 @@
       var handle = resizeHandleAt(p);
       if (handle) {
         resizeDrag = {
-          id: event.pointerId, origin: p, handle: handle,
-          bounds: selectionBounds(), entries: selectionEntries(),
-          changed: false
+          id: event.pointerId,
+          origin: p,
+          handle: handle,
+          bounds: selectionBounds(),
+          entries: selectionEntries(),
+          changed: false,
         };
         canvas.style.cursor = resizeCursor(handle);
         capturePointer(event);
@@ -681,18 +1150,24 @@
         if (selection.indexOf(hit) !== -1) {
           /* A click on any member of a multi-selection moves the whole group. */
           moveDrag = {
-            id: event.pointerId, origin: p,
-            bounds: selectionBounds(), entries: selectionEntries(),
-            changed: false
+            id: event.pointerId,
+            origin: p,
+            bounds: selectionBounds(),
+            entries: selectionEntries(),
+            changed: false,
           };
           canvas.style.cursor = 'grabbing';
         }
       }
       capturePointer(event);
       redraw();
-      say(selection.length
-        ? selection.length + (selection.length === 1 ? ' item' : ' items') + ' selected · drag to move, use a corner grip to resize, press Delete to remove.'
-        : '');
+      say(
+        selection.length
+          ? selection.length +
+              (selection.length === 1 ? ' item' : ' items') +
+              ' selected · drag to move, use a corner grip to resize, press Delete to remove.'
+          : ''
+      );
       event.preventDefault();
       return;
     }
@@ -727,10 +1202,11 @@
       var startH = Math.max(bounds.bottom - bounds.top, 0);
       var safeW = Math.max(startW, 0.001);
       var safeH = Math.max(startH, 0.001);
-      var desiredW = Math.max(dragLeft
-        ? anchorX - resizePoint[0] : resizePoint[0] - anchorX, 0.001);
-      var desiredH = Math.max(dragTop
-        ? anchorY - resizePoint[1] : resizePoint[1] - anchorY, 0.001);
+      var desiredW = Math.max(
+        dragLeft ? anchorX - resizePoint[0] : resizePoint[0] - anchorX,
+        0.001
+      );
+      var desiredH = Math.max(dragTop ? anchorY - resizePoint[1] : resizePoint[1] - anchorY, 0.001);
       var scaleX = desiredW / safeW;
       var scaleY = startH < 0.001 ? scaleX : desiredH / safeH;
       if (startW < 0.001) scaleX = scaleY;
@@ -792,23 +1268,29 @@
       var eraseHeight = canvas.clientHeight || 1;
       var travel = Math.sqrt(
         Math.pow((erasePoint[0] - eraseDrag.last[0]) * eraseWidth, 2) +
-        Math.pow((erasePoint[1] - eraseDrag.last[1]) * eraseHeight, 2)
+          Math.pow((erasePoint[1] - eraseDrag.last[1]) * eraseHeight, 2)
       );
       /* Sample between events so a fast swipe cannot skip a thin stroke. */
       var steps = Math.max(1, Math.ceil(travel / Math.max(eraserRadius() * 0.6, 1)));
       var alreadyErased = eraseDrag.removed.length;
       for (var step = 1; step <= steps; step += 1) {
         var ratio = step / steps;
-        eraseDrag.removed = eraseDrag.removed.concat(eraseAt([
-          eraseDrag.last[0] + (erasePoint[0] - eraseDrag.last[0]) * ratio,
-          eraseDrag.last[1] + (erasePoint[1] - eraseDrag.last[1]) * ratio
-        ]));
+        eraseDrag.removed = eraseDrag.removed.concat(
+          eraseAt([
+            eraseDrag.last[0] + (erasePoint[0] - eraseDrag.last[0]) * ratio,
+            eraseDrag.last[1] + (erasePoint[1] - eraseDrag.last[1]) * ratio,
+          ])
+        );
       }
       eraseDrag.last = erasePoint;
       if (eraseDrag.removed.length !== alreadyErased) {
         redraw();
-        say(eraseDrag.removed.length + ' drawn stroke' +
-          (eraseDrag.removed.length === 1 ? '' : 's') + ' erased · Undo restores them.');
+        say(
+          eraseDrag.removed.length +
+            ' drawn stroke' +
+            (eraseDrag.removed.length === 1 ? '' : 's') +
+            ' erased · Undo restores them.'
+        );
       }
       return;
     }
@@ -816,8 +1298,11 @@
       var hoverPoint = point(event);
       if (!hoverPoint) return;
       var hoverHandle = resizeHandleAt(hoverPoint);
-      canvas.style.cursor = hoverHandle ? resizeCursor(hoverHandle)
-        : (hitTest(hoverPoint) ? 'grab' : '');
+      canvas.style.cursor = hoverHandle
+        ? resizeCursor(hoverHandle)
+        : hitTest(hoverPoint)
+          ? 'grab'
+          : '';
       return;
     }
     if (!active || event.pointerId !== pointerId) return;
@@ -850,6 +1335,7 @@
       canvas.style.cursor = finishedCursor;
       releasePointer(event);
       if (resized) {
+        recordTransform(selection.slice());
         pushBoardSnapshot();
         say('Selection resized · Undo restores the board state.');
       }
@@ -861,6 +1347,7 @@
       canvas.style.cursor = 'grab';
       releasePointer(event);
       if (moved) {
+        recordTransform(selection.slice());
         pushBoardSnapshot();
         say('Selection moved · Undo restores the board state.');
       }
@@ -875,10 +1362,23 @@
         deleteUndo.push(erased);
         deleteRedo = [];
         redoStack = [];
+        recordDelta({
+          id: nextDeltaId('erase'),
+          op: 'erase',
+          targetIds: erased
+            .map(function (entry) {
+              return itemId(entry.item);
+            })
+            .filter(Boolean),
+        });
         redraw();
         pushBoardSnapshot();
-        say(erased.length + ' drawn stroke' + (erased.length === 1 ? '' : 's') +
-          ' erased · Undo restores them.');
+        say(
+          erased.length +
+            ' drawn stroke' +
+            (erased.length === 1 ? '' : 's') +
+            ' erased · Undo restores them.'
+        );
       }
       return;
     }
@@ -888,7 +1388,7 @@
       var trail = {
         points: clonePoints(active.points),
         expires: Date.now() + 2400,
-        duration: 2400
+        duration: 2400,
       };
       active = null;
       pointerId = null;
@@ -903,10 +1403,12 @@
     var completed = active;
     active = null;
     pointerId = null;
+    if (!completed.id) completed.id = nextDeltaId('ink');
     items.push(completed);
     redoStack = [];
     deleteUndo = [];
     deleteRedo = [];
+    recordDelta(itemDrawDelta(completed));
     redraw();
     releasePointer(event);
     push('stroke', { ink: completed, page: 1 });
@@ -929,7 +1431,9 @@
     if (SHAPE_TOOLS.indexOf(name) === -1) return;
     currentShape = name;
     if (!shapeButton || !shapeGlyph) return;
-    var source = toolPalette.querySelector('[data-group-menu="shapes"] [data-board-tool="' + name + '"] svg');
+    var source = toolPalette.querySelector(
+      '[data-group-menu="shapes"] [data-board-tool="' + name + '"] svg'
+    );
     if (source) {
       shapeGlyph.innerHTML = '';
       shapeGlyph.appendChild(source.cloneNode(true));
@@ -985,18 +1489,18 @@
     overlay.classList.remove('is-panning');
     /* Only drawing tools change the pointer icon. Shapes, lines and every
        other non-sketching tool inherit the compact arrow in fullBoard.css. */
-    ['select', 'hand', 'pen', 'highlighter', 'marker', 'eraser', 'laser']
-      .forEach(function (cursorTool) {
+    ['select', 'hand', 'pen', 'highlighter', 'marker', 'eraser', 'laser'].forEach(
+      function (cursorTool) {
         overlay.classList.toggle('tool-' + cursorTool, tool === cursorTool);
-      });
+      }
+    );
     toolPalette.querySelectorAll('[data-board-tool]').forEach(function (item) {
       item.setAttribute('aria-pressed', String(item === button));
     });
     toolPalette.querySelectorAll('[data-tool-group]').forEach(function (groupButton) {
       var group = groupButton.getAttribute('data-tool-group');
-      var active = group === 'shapes'
-        ? SHAPE_TOOLS.indexOf(tool) !== -1
-        : LINE_TOOLS.indexOf(tool) !== -1;
+      var active =
+        group === 'shapes' ? SHAPE_TOOLS.indexOf(tool) !== -1 : LINE_TOOLS.indexOf(tool) !== -1;
       groupButton.classList.toggle('is-active', active);
       groupButton.setAttribute('aria-pressed', String(active));
     });
@@ -1079,12 +1583,27 @@
        removed instead of silently undoing an older stroke. */
     var deleted = deleteUndo.pop();
     if (deleted) {
-      deleted.slice().sort(function (a, b) { return a.index - b.index; })
+      deleted
+        .slice()
+        .sort(function (a, b) {
+          return a.index - b.index;
+        })
         .forEach(function (entry) {
           items.splice(Math.min(entry.index, items.length), 0, entry.item);
         });
       deleteRedo.push(deleted);
-      selection = deleted.map(function (entry) { return entry.item; });
+      selection = deleted.map(function (entry) {
+        return entry.item;
+      });
+      recordDelta({
+        id: nextDeltaId('undo'),
+        op: 'undo',
+        targetIds: deleted
+          .map(function (entry) {
+            return itemId(entry.item);
+          })
+          .filter(Boolean),
+      });
       redraw();
       pushBoardSnapshot();
       say('Deleted items restored · Redo to remove them again.');
@@ -1092,8 +1611,15 @@
     }
     var removed = items.pop();
     if (!removed) return;
-    selection = selection.filter(function (item) { return item !== removed; });
+    selection = selection.filter(function (item) {
+      return item !== removed;
+    });
     redoStack.push(removed);
+    recordDelta({
+      id: nextDeltaId('erase'),
+      op: 'erase',
+      targetIds: [itemId(removed)].filter(Boolean),
+    });
     redraw();
     pushBoardSnapshot();
   }
@@ -1102,10 +1628,19 @@
     if (!trainer) return;
     var deleted = deleteRedo.pop();
     if (deleted) {
-      var restored = deleted.map(function (entry) { return entry.item; });
-      items = items.filter(function (item) { return restored.indexOf(item) === -1; });
+      var restored = deleted.map(function (entry) {
+        return entry.item;
+      });
+      items = items.filter(function (item) {
+        return restored.indexOf(item) === -1;
+      });
       deleteUndo.push(deleted);
       selection = [];
+      recordDelta({
+        id: nextDeltaId('erase'),
+        op: 'erase',
+        targetIds: restored.map(itemId).filter(Boolean),
+      });
       redraw();
       pushBoardSnapshot();
       say('Deleted items removed again · Undo to restore.');
@@ -1115,6 +1650,7 @@
     if (!restoredItem) return;
     selection = [];
     items.push(restoredItem);
+    recordDelta(itemDrawDelta(restoredItem, true));
     redraw();
     pushBoardSnapshot();
   }
@@ -1128,53 +1664,91 @@
 
   function deleteSelection() {
     if (!trainer || !selection.length) return;
-    var removed = selection.filter(function (item) { return items.indexOf(item) !== -1; })
-      .map(function (item) { return { index: items.indexOf(item), item: item }; });
+    var removed = selection
+      .filter(function (item) {
+        return items.indexOf(item) !== -1;
+      })
+      .map(function (item) {
+        return { index: items.indexOf(item), item: item };
+      });
     if (!removed.length) return;
-    var removedItems = removed.map(function (entry) { return entry.item; });
-    items = items.filter(function (item) { return removedItems.indexOf(item) === -1; });
+    var removedItems = removed.map(function (entry) {
+      return entry.item;
+    });
+    items = items.filter(function (item) {
+      return removedItems.indexOf(item) === -1;
+    });
     deleteUndo.push(removed);
     deleteRedo = [];
     redoStack = [];
     selection = [];
+    recordDelta({
+      id: nextDeltaId('erase'),
+      op: 'erase',
+      targetIds: removedItems.map(itemId).filter(Boolean),
+    });
     redraw();
     pushBoardSnapshot();
-    say(removed.length + (removed.length === 1 ? ' item' : ' items') + ' deleted · Undo to restore.');
+    say(
+      removed.length + (removed.length === 1 ? ' item' : ' items') + ' deleted · Undo to restore.'
+    );
   }
 
-  if (zoomInBtn) zoomInBtn.addEventListener('click', function () { setZoom(zoom + 0.1, true); });
-  if (zoomOutBtn) zoomOutBtn.addEventListener('click', function () { setZoom(zoom - 0.1, true); });
-  if (zoomResetBtn) zoomResetBtn.addEventListener('click', function () { setZoom(1, true); });
+  if (zoomInBtn)
+    zoomInBtn.addEventListener('click', function () {
+      setZoom(zoom + 0.1, true);
+    });
+  if (zoomOutBtn)
+    zoomOutBtn.addEventListener('click', function () {
+      setZoom(zoom - 0.1, true);
+    });
+  if (zoomResetBtn)
+    zoomResetBtn.addEventListener('click', function () {
+      setZoom(1, true);
+    });
 
   /* Ctrl+scroll and Safari pinch over the board change the canvas scale only.
      Without these handlers the browser zooms the whole classroom — camera deck,
      side panels and lower controls included. */
-  overlay.addEventListener('wheel', function (event) {
-    if (overlay.hidden || !trainer || (!event.ctrlKey && !event.metaKey)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    setZoom(zoom + (event.deltaY < 0 ? 0.1 : -0.1), true);
-  }, { passive: false, capture: true });
-  overlay.addEventListener('gesturestart', function (event) {
-    if (overlay.hidden || !trainer) return;
-    event.preventDefault();
-    event.stopPropagation();
-  }, { passive: false, capture: true });
+  overlay.addEventListener(
+    'wheel',
+    function (event) {
+      if (overlay.hidden || !trainer || (!event.ctrlKey && !event.metaKey)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setZoom(zoom + (event.deltaY < 0 ? 0.1 : -0.1), true);
+    },
+    { passive: false, capture: true }
+  );
+  overlay.addEventListener(
+    'gesturestart',
+    function (event) {
+      if (overlay.hidden || !trainer) return;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    { passive: false, capture: true }
+  );
 
   if (undoBtn) undoBtn.addEventListener('click', undoBoard);
   if (redoBtn) redoBtn.addEventListener('click', redoBoard);
-  if (clearBtn) clearBtn.addEventListener('click', function () {
-    if (!trainer) return;
-    items = [];
-    selection = [];
-    redoStack = [];
-    deleteUndo = [];
-    deleteRedo = [];
-    imageCache = {};
-    imageCount = 0;
-    redraw();
-    push('clear', { page: 1 });
-  });
+  if (clearBtn)
+    clearBtn.addEventListener('click', function () {
+      if (!trainer) return;
+      var clearedIds = items.map(itemId).filter(Boolean);
+      if (clearedIds.length) {
+        recordDelta({ id: nextDeltaId('erase'), op: 'erase', targetIds: clearedIds });
+      }
+      items = [];
+      selection = [];
+      redoStack = [];
+      deleteUndo = [];
+      deleteRedo = [];
+      imageCache = {};
+      imageCount = 0;
+      redraw();
+      push('clear', { page: 1 });
+    });
 
   /* ------------------------------------------- one fixed natural-ratio rule
      Every uploaded screenshot, question-card image and pushed board card uses
@@ -1185,13 +1759,22 @@
     var ratio = (naturalWidth || 16) / (naturalHeight || 9);
     var w = Math.max(0, Number(box.w) || 0);
     var h = w / ratio;
-    if (box.h && h > box.h) { h = box.h; w = h * ratio; }
+    if (box.h && h > box.h) {
+      h = box.h;
+      w = h * ratio;
+    }
     if (box.minH && h < box.minH && box.minH * ratio <= (box.maxW || box.w)) {
       h = box.minH;
       w = h * ratio;
     }
-    if (box.maxW && w > box.maxW) { w = box.maxW; h = w / ratio; }
-    if (box.maxH && h > box.maxH) { h = box.maxH; w = h * ratio; }
+    if (box.maxW && w > box.maxW) {
+      w = box.maxW;
+      h = w / ratio;
+    }
+    if (box.maxH && h > box.maxH) {
+      h = box.maxH;
+      w = h * ratio;
+    }
     return { w: w, h: h, ratio: ratio };
   }
 
@@ -1199,8 +1782,12 @@
   function loadBitmap(dataUrl) {
     return new Promise(function (resolve, reject) {
       var image = new Image();
-      image.onload = function () { resolve(image); };
-      image.onerror = function () { reject(new Error('That image could not be read.')); };
+      image.onload = function () {
+        resolve(image);
+      };
+      image.onerror = function () {
+        reject(new Error('That image could not be read.'));
+      };
       image.src = dataUrl;
     });
   }
@@ -1214,7 +1801,7 @@
         { scale: base, type: 'image/webp', quality: 0.86 },
         { scale: base, type: 'image/jpeg', quality: 0.84 },
         { scale: base * 0.78, type: 'image/jpeg', quality: 0.78 },
-        { scale: base * 0.55, type: 'image/jpeg', quality: 0.7 }
+        { scale: base * 0.55, type: 'image/jpeg', quality: 0.7 },
       ];
       for (var i = 0; i < tries.length; i += 1) {
         var attempt = tries[i];
@@ -1234,43 +1821,49 @@
 
   function addImage(dataUrl, sourceLabel) {
     if (!trainer || !dataUrl) return Promise.resolve(false);
-    return compactImage(dataUrl).then(function (compact) {
-      return loadBitmap(compact).then(function (image) {
-        var fitted = fitNaturalBox(image.naturalWidth, image.naturalHeight,
-          { w: 0.72, h: 0.78 });
-        var w = fitted.w;
-        var h = fitted.h;
-        var offset = imageCount % 4;
-        var record = {
-          kind: 'image',
-          image: {
-            id: 'img_' + Date.now() + '_' + imageCount,
-            data: compact,
-            x: Math.min(0.28, (1 - w) / 2 + offset * 0.015),
-            y: Math.min(0.2, 0.08 + offset * 0.025),
-            w: w,
-            h: h
-          }
-        };
-        imageCount += 1;
-        items.push(record);
-        redoStack = [];
-        deleteUndo = [];
-        deleteRedo = [];
-        redraw();
-        say(sourceLabel + ' added' + (sharing ? ' and shared with your student.' : ' to your board.'));
-        return push('image', { image: record.image, page: 1 });
+    return compactImage(dataUrl)
+      .then(function (compact) {
+        return loadBitmap(compact).then(function (image) {
+          var fitted = fitNaturalBox(image.naturalWidth, image.naturalHeight, { w: 0.72, h: 0.78 });
+          var w = fitted.w;
+          var h = fitted.h;
+          var offset = imageCount % 4;
+          var record = {
+            kind: 'image',
+            image: {
+              id: 'img_' + Date.now() + '_' + imageCount,
+              data: compact,
+              x: Math.min(0.28, (1 - w) / 2 + offset * 0.015),
+              y: Math.min(0.2, 0.08 + offset * 0.025),
+              w: w,
+              h: h,
+            },
+          };
+          imageCount += 1;
+          items.push(record);
+          redoStack = [];
+          deleteUndo = [];
+          deleteRedo = [];
+          recordDelta(itemDrawDelta(record));
+          redraw();
+          say(
+            sourceLabel +
+              ' added' +
+              (sharing ? ' and shared with your student.' : ' to your board.')
+          );
+          return push('image', { image: record.image, page: 1 });
+        });
+      })
+      .catch(function (error) {
+        say((error && error.message) || 'That image could not be added.');
+        return false;
       });
-    }).catch(function (error) {
-      say((error && error.message) || 'That image could not be added.');
-      return false;
-    });
   }
 
-  /* A planner or quiz question is pushed as question-only pixels: no options,
-     answer, hint or trainer note ever enters the board event. Image questions
-     bring only their own attached image. The card uses the Paper & Ink CSS
-     tokens, sits top-right, and travels through the existing snapshot event. */
+  /* A planner or quiz question is pushed as stem-and-image pixels only; hidden
+     teaching material never enters the board event. Image questions bring only
+     their own attached image. The card uses the Paper & Ink CSS tokens, sits
+     top-right, and travels through the existing snapshot event. */
   function themeToken(name, fallback) {
     var styles = window.getComputedStyle(document.documentElement);
     return (styles.getPropertyValue(name) || '').trim() || fallback;
@@ -1290,44 +1883,65 @@
   function wrapLines(measure, value, maxWidth) {
     var lines = [];
     var line = '';
-    String(value).split(/\s+/).forEach(function (word) {
-      var next = line ? line + ' ' + word : word;
-      if (line && measure.measureText(next).width > maxWidth) {
-        lines.push(line);
-        line = word;
-      } else line = next;
-    });
+    String(value)
+      .split(/\s+/)
+      .forEach(function (word) {
+        var next = line ? line + ' ' + word : word;
+        if (line && measure.measureText(next).width > maxWidth) {
+          lines.push(line);
+          line = word;
+        } else line = next;
+      });
     if (line) lines.push(line);
     return lines;
   }
 
   function questionImageSource(value) {
     if (!value) return Promise.resolve(null);
-    var source = typeof value === 'string' ? value :
-      (value.data || value.dataUrl || value.src || value.url || '');
+    var source =
+      typeof value === 'string'
+        ? value
+        : value.data || value.dataUrl || value.src || value.url || '';
     source = String(source || '').trim();
     if (!source) return Promise.resolve(null);
     if (source.indexOf('data:image/') === 0) return Promise.resolve(source);
     if (/^https?:\/\//.test(source) || source.charAt(0) === '/') {
-      return fetch(source).then(function (response) { return response.blob(); })
+      return fetch(source)
+        .then(function (response) {
+          return response.blob();
+        })
         .then(function (blob) {
           return new Promise(function (resolve) {
             var reader = new FileReader();
-            reader.onload = function () { resolve(String(reader.result || '')); };
-            reader.onerror = function () { resolve(null); };
+            reader.onload = function () {
+              resolve(String(reader.result || ''));
+            };
+            reader.onerror = function () {
+              resolve(null);
+            };
             reader.readAsDataURL(blob);
           });
-        }).catch(function () { return null; });
+        })
+        .catch(function () {
+          return null;
+        });
     }
-    if (value && typeof value === 'object' && value.mime &&
-        /^image\//.test(value.mime) && /^[A-Za-z0-9+/=\s]+$/.test(source)) {
+    if (
+      value &&
+      typeof value === 'object' &&
+      value.mime &&
+      /^image\//.test(value.mime) &&
+      /^[A-Za-z0-9+/=\s]+$/.test(source)
+    ) {
       return Promise.resolve('data:' + value.mime + ';base64,' + source.replace(/\s+/g, ''));
     }
     return Promise.resolve(null);
   }
 
   function questionCard(question) {
-    var text = String((question && (question.q || question.text || question.prompt || question.stem)) || '').trim();
+    var text = String(
+      (question && (question.q || question.text || question.prompt || question.stem)) || ''
+    ).trim();
     if (!text) return Promise.resolve(null);
     var width = 1400;
     var pad = 56;
@@ -1338,81 +1952,95 @@
     var maxWidth = width - pad * 2;
     var lines = wrapLines(measure, text, maxWidth);
     var lineHeight = 78;
-    var imageValue = question && (question.image || question.imageUrl ||
-      question.image_url || question.imageData || question.image_data ||
-      question.photo || question.attachment);
-    return questionImageSource(imageValue).then(function (source) {
-      if (!source) return null;
-      return loadBitmap(source).then(function (bitmap) {
-        return { source: source, bitmap: bitmap };
-      }).catch(function () { return null; });
-    }).then(function (image) {
-      var paper = themeToken('--paper', '#FDFAF3');
-      var ink = themeToken('--ink', '#0E1420');
-      var accent = themeToken('--coral-deep', '#B83A16');
-      var line = themeToken('--line', 'rgba(14,20,32,.14)');
-      var imageWidth = 0;
-      var imageHeight = 0;
-      if (image) {
-        /* A very wide question is never stretched taller just to meet the
+    var imageValue =
+      question &&
+      (question.image ||
+        question.imageUrl ||
+        question.image_url ||
+        question.imageData ||
+        question.image_data ||
+        question.photo ||
+        question.attachment);
+    return questionImageSource(imageValue)
+      .then(function (source) {
+        if (!source) return null;
+        return loadBitmap(source)
+          .then(function (bitmap) {
+            return { source: source, bitmap: bitmap };
+          })
+          .catch(function () {
+            return null;
+          });
+      })
+      .then(function (image) {
+        var paper = themeToken('--paper', '#FDFAF3');
+        var ink = themeToken('--ink', '#0E1420');
+        var accent = themeToken('--coral-deep', '#B83A16');
+        var line = themeToken('--line', 'rgba(14,20,32,.14)');
+        var imageWidth = 0;
+        var imageHeight = 0;
+        if (image) {
+          /* A very wide question is never stretched taller just to meet the
            minimum height: the uploaded ratio always wins. */
-        var fitted = fitNaturalBox(image.bitmap.naturalWidth, image.bitmap.naturalHeight, {
-          w: maxWidth, h: 520, minH: 180, maxW: maxWidth
-        });
-        imageWidth = fitted.w;
-        imageHeight = fitted.h;
-      }
-      var textTop = pad + 52;
-      var height = textTop + lines.length * lineHeight +
-        (image ? 34 + imageHeight : 0) + pad;
-      var stage = document.createElement('canvas');
-      stage.width = width;
-      stage.height = Math.ceil(height);
-      var pen = stage.getContext('2d');
-      if (!pen) return null;
-      pen.save();
-      pen.fillStyle = 'rgba(14,20,32,.12)';
-      roundRect(pen, 18, 24, width - 36, stage.height - 36, 28);
-      pen.fill();
-      pen.restore();
-      pen.fillStyle = paper;
-      roundRect(pen, 8, 8, width - 16, stage.height - 24, 28);
-      pen.fill();
-      pen.lineWidth = 2;
-      pen.strokeStyle = line;
-      pen.stroke();
-      pen.fillStyle = accent;
-      pen.beginPath();
-      pen.arc(pad + 6, pad + 9, 7, 0, Math.PI * 2);
-      pen.fill();
-      pen.fillStyle = ink;
-      pen.font = '600 26px Poppins, Arial, sans-serif';
-      pen.textBaseline = 'top';
-      pen.fillText('QUESTION', pad + 26, pad - 3);
-      pen.font = font;
-      lines.forEach(function (value, index) {
-        pen.fillText(value, pad, textTop + index * lineHeight);
-      });
-      if (image) {
-        var imageY = textTop + lines.length * lineHeight + 34;
-        var imageX = pad + Math.max(0, (maxWidth - imageWidth) / 2);
-        pen.fillStyle = '#FFFFFF';
-        roundRect(pen, imageX - 10, imageY - 10, imageWidth + 20, imageHeight + 20, 18);
+          var fitted = fitNaturalBox(image.bitmap.naturalWidth, image.bitmap.naturalHeight, {
+            w: maxWidth,
+            h: 520,
+            minH: 180,
+            maxW: maxWidth,
+          });
+          imageWidth = fitted.w;
+          imageHeight = fitted.h;
+        }
+        var textTop = pad + 52;
+        var height = textTop + lines.length * lineHeight + (image ? 34 + imageHeight : 0) + pad;
+        var stage = document.createElement('canvas');
+        stage.width = width;
+        stage.height = Math.ceil(height);
+        var pen = stage.getContext('2d');
+        if (!pen) return null;
+        pen.save();
+        pen.fillStyle = 'rgba(14,20,32,.12)';
+        roundRect(pen, 18, 24, width - 36, stage.height - 36, 28);
+        pen.fill();
+        pen.restore();
+        pen.fillStyle = paper;
+        roundRect(pen, 8, 8, width - 16, stage.height - 24, 28);
         pen.fill();
         pen.lineWidth = 2;
         pen.strokeStyle = line;
         pen.stroke();
-        pen.save();
-        roundRect(pen, imageX, imageY, imageWidth, imageHeight, 12);
-        pen.clip();
-        pen.drawImage(image.bitmap, imageX, imageY, imageWidth, imageHeight);
-        pen.restore();
-      }
-      return {
-        data: stage.toDataURL('image/webp', 0.92) || stage.toDataURL('image/png'),
-        hasImage: Boolean(image)
-      };
-    });
+        pen.fillStyle = accent;
+        pen.beginPath();
+        pen.arc(pad + 6, pad + 9, 7, 0, Math.PI * 2);
+        pen.fill();
+        pen.fillStyle = ink;
+        pen.font = '600 26px Poppins, Arial, sans-serif';
+        pen.textBaseline = 'top';
+        pen.fillText('QUESTION', pad + 26, pad - 3);
+        pen.font = font;
+        lines.forEach(function (value, index) {
+          pen.fillText(value, pad, textTop + index * lineHeight);
+        });
+        if (image) {
+          var imageY = textTop + lines.length * lineHeight + 34;
+          var imageX = pad + Math.max(0, (maxWidth - imageWidth) / 2);
+          pen.fillStyle = '#FFFFFF';
+          roundRect(pen, imageX - 10, imageY - 10, imageWidth + 20, imageHeight + 20, 18);
+          pen.fill();
+          pen.lineWidth = 2;
+          pen.strokeStyle = line;
+          pen.stroke();
+          pen.save();
+          roundRect(pen, imageX, imageY, imageWidth, imageHeight, 12);
+          pen.clip();
+          pen.drawImage(image.bitmap, imageX, imageY, imageWidth, imageHeight);
+          pen.restore();
+        }
+        return {
+          data: stage.toDataURL('image/webp', 0.92) || stage.toDataURL('image/png'),
+          hasImage: Boolean(image),
+        };
+      });
   }
 
   function shiftItemsUp(delta) {
@@ -1438,8 +2066,14 @@
   function clearQuestionZone(box) {
     items.forEach(function (item) {
       var bounds = itemBounds(item);
-      if (!bounds || bounds.right < box.x || bounds.left > box.x + box.w ||
-          bounds.bottom < box.y || bounds.top > box.y + box.h) return;
+      if (
+        !bounds ||
+        bounds.right < box.x ||
+        bounds.left > box.x + box.w ||
+        bounds.bottom < box.y ||
+        bounds.top > box.y + box.h
+      )
+        return;
       var delta = box.y + box.h + 0.02 - bounds.top;
       if (!(delta > 0)) return;
       if (item.kind === 'image' && item.image && typeof item.image.y === 'number') {
@@ -1458,70 +2092,83 @@
   }
 
   /* Automatic question transfer queues the question on the same board without
-     stealing the quiz stage. A trainer-initiated push still opens the board. */
-  function showQuestionText(question, options) {
-    var opts = options || {};
+     stealing the quiz stage. A deliberate trainer push gets a fresh durable
+     page. Only the stem and its own picture are ever read from the question. */
+  function showQuestionText(question, control) {
+    var opts = control || {};
+    var questionId = safeId(question && question.id);
     if (!trainer || !overlay || !canvas) return Promise.resolve(false);
-    return questionCard(question).then(function (card) {
-      if (!card || !card.data) {
-        if (!opts.silent) say('There is no question to push.');
-        return false;
-      }
-      if (opts.open !== false) open();
-      return compactImage(card.data).then(function (compact) {
-        return loadBitmap(compact).then(function (bitmap) {
-          var fitted = fitNaturalBox(bitmap.naturalWidth, bitmap.naturalHeight, {
-            w: card.hasImage ? 0.42 : 0.36,
-            h: card.hasImage ? 0.46 : 0.34,
-            maxW: card.hasImage ? 0.62 : 0.52
-          });
-          var w = fitted.w;
-          var h = fitted.h;
-          var box = {
-            x: Math.max(0, 0.97 - w),
-            y: 0.035,
-            w: w,
-            h: Math.min(h, 0.9 - 0.035)
-          };
-          var bottom = 0;
-          items.forEach(function (item) {
-            var bounds = itemBounds(item);
-            if (bounds) bottom = Math.max(bottom, bounds.bottom);
-          });
-          shiftItemsUp(Math.min(0.85, Math.max(0.03, bottom - 0.78 + 0.02)));
-          clearQuestionZone(box);
-          var record = {
-            kind: 'image',
-            image: {
-              id: 'question_' + Date.now() + '_' + imageCount,
-              data: compact,
-              x: box.x,
-              y: box.y,
-              w: box.w,
-              h: box.h
-            }
-          };
-          imageCount += 1;
-          items.push(record);
-          selection = [];
-          redoStack = [];
-          deleteUndo = [];
-          deleteRedo = [];
-          redraw();
-          if (!opts.silent) {
-            say(sharing
-              ? 'Question placed on the shared board.'
-              : 'Question placed on your board; it will share when Share is on.');
-          }
-          return push('snapshot', Object.assign({ page: 1 }, snapshotPayload())).then(function () {
-            return true;
+    return questionCard(question)
+      .then(function (card) {
+        if (!card || !card.data) {
+          if (!opts.silent) say('There is no question to push.');
+          return false;
+        }
+        var prepared = opts.open === false ? Promise.resolve(null) : addPage(questionId);
+        return prepared.then(function () {
+          if (opts.open !== false) open();
+          return compactImage(card.data).then(function (compact) {
+            return loadBitmap(compact).then(function (bitmap) {
+              var fitted = fitNaturalBox(bitmap.naturalWidth, bitmap.naturalHeight, {
+                w: card.hasImage ? 0.42 : 0.36,
+                h: card.hasImage ? 0.46 : 0.34,
+                maxW: card.hasImage ? 0.62 : 0.52,
+              });
+              var w = fitted.w;
+              var h = fitted.h;
+              var box = {
+                x: Math.max(0, 0.97 - w),
+                y: 0.035,
+                w: w,
+                h: Math.min(h, 0.9 - 0.035),
+              };
+              var bottom = 0;
+              items.forEach(function (item) {
+                var bounds = itemBounds(item);
+                if (bounds) bottom = Math.max(bottom, bounds.bottom);
+              });
+              shiftItemsUp(Math.min(0.85, Math.max(0.03, bottom - 0.78 + 0.02)));
+              clearQuestionZone(box);
+              var record = {
+                kind: 'image',
+                image: {
+                  id: 'question_' + Date.now() + '_' + imageCount,
+                  questionId: questionId,
+                  data: compact,
+                  x: box.x,
+                  y: box.y,
+                  w: box.w,
+                  h: box.h,
+                },
+              };
+              imageCount += 1;
+              items.push(record);
+              selection = [];
+              redoStack = [];
+              deleteUndo = [];
+              deleteRedo = [];
+              recordDelta(itemDrawDelta(record));
+              redraw();
+              if (!opts.silent) {
+                say(
+                  sharing
+                    ? 'Question placed on the shared board.'
+                    : 'Question placed on your board; it will share when Share is on.'
+                );
+              }
+              return push('snapshot', Object.assign({ page: 1 }, snapshotPayload())).then(
+                function () {
+                  return true;
+                }
+              );
+            });
           });
         });
+      })
+      .catch(function (error) {
+        if (!opts.silent) say((error && error.message) || 'The question could not be placed.');
+        return false;
       });
-    }).catch(function (error) {
-      if (!opts.silent) say((error && error.message) || 'The question could not be placed.');
-      return false;
-    });
   }
 
   window.MathifyFullBoard = {
@@ -1530,8 +2177,19 @@
     queueQuestionText: function (question) {
       return showQuestionText(question, { open: false, silent: true });
     },
-    isSharing: function () { return sharing; },
-    isOpen: function () { return !overlay.hidden; }
+    isSharing: function () {
+      return sharing;
+    },
+    isOpen: function () {
+      return !overlay.hidden;
+    },
+    hydratePages: hydratePages,
+    currentPageId: currentPageId,
+    addPage: addPage,
+    appendPageStrokes: appendPageStrokes,
+    applyRemotePage: applyRemotePage,
+    applyRemoteStrokes: applyRemoteStrokes,
+    replayPage: replayPage,
   };
   /* session.js loads before this file, so a quiz launched during bootstrap can
      leave the question queued until the board helper is available. */
@@ -1543,15 +2201,20 @@
       return;
     }
     var reader = new FileReader();
-    reader.onload = function () { addImage(String(reader.result), 'Screenshot'); };
-    reader.onerror = function () { say('That file could not be read.'); };
+    reader.onload = function () {
+      addImage(String(reader.result), 'Screenshot');
+    };
+    reader.onerror = function () {
+      say('That file could not be read.');
+    };
     reader.readAsDataURL(file);
   }
 
-  if (fileInput) fileInput.addEventListener('change', function () {
-    readFile(fileInput.files && fileInput.files[0]);
-    fileInput.value = '';
-  });
+  if (fileInput)
+    fileInput.addEventListener('change', function () {
+      readFile(fileInput.files && fileInput.files[0]);
+      fileInput.value = '';
+    });
 
   document.addEventListener('paste', function (event) {
     if (!trainer || overlay.hidden) return;
@@ -1567,26 +2230,34 @@
     readFile(file);
   });
 
-  if (pasteBtn) pasteBtn.addEventListener('click', function () {
-    if (!trainer) return;
-    /* Browsers gate clipboard reads behind a user gesture and permission; the
+  if (pasteBtn)
+    pasteBtn.addEventListener('click', function () {
+      if (!trainer) return;
+      /* Browsers gate clipboard reads behind a user gesture and permission; the
        file picker is the honest fallback when that permission is unavailable. */
-    if (navigator.clipboard && typeof navigator.clipboard.read === 'function') {
-      navigator.clipboard.read().then(function (entries) {
-        for (var i = 0; i < entries.length; i += 1) {
-          var types = entries[i].types || [];
-          var imageType = types.find(function (type) { return String(type).indexOf('image/') === 0; });
-          if (!imageType) continue;
-          return entries[i].getType(imageType).then(function (blob) {
-            readFile(blob);
+      if (navigator.clipboard && typeof navigator.clipboard.read === 'function') {
+        navigator.clipboard
+          .read()
+          .then(function (entries) {
+            for (var i = 0; i < entries.length; i += 1) {
+              var types = entries[i].types || [];
+              var imageType = types.find(function (type) {
+                return String(type).indexOf('image/') === 0;
+              });
+              if (!imageType) continue;
+              return entries[i].getType(imageType).then(function (blob) {
+                readFile(blob);
+              });
+            }
+            fileInput && fileInput.click();
+          })
+          .catch(function () {
+            fileInput && fileInput.click();
           });
-        }
-        fileInput && fileInput.click();
-      }).catch(function () { fileInput && fileInput.click(); });
-    } else if (fileInput) {
-      fileInput.click();
-    }
-  });
+      } else if (fileInput) {
+        fileInput.click();
+      }
+    });
 
   overlay.addEventListener('dragover', function (event) {
     if (!trainer) return;
@@ -1608,7 +2279,10 @@
     if (!shareBtn) return;
     shareBtn.setAttribute('aria-pressed', String(sharing));
     shareBtn.classList.toggle('is-sharing', sharing);
-    shareBtn.setAttribute('aria-label', sharing ? 'Stop sharing with student' : 'Share with student');
+    shareBtn.setAttribute(
+      'aria-label',
+      sharing ? 'Stop sharing with student' : 'Share with student'
+    );
     shareBtn.setAttribute('title', sharing ? 'Stop sharing with student' : 'Share with student');
   }
 
@@ -1617,46 +2291,58 @@
     sharing = next;
     if (!sharing) hideTrainerPointer();
     syncShareButton();
-    var state = api && typeof api.shareBoard === 'function' && sessionId
-      ? api.shareBoard(sessionId, sharing)
-      : Promise.resolve();
-    return state.then(function () {
-      if (sharing) return push('snapshot', Object.assign({ page: 1 }, snapshotPayload()));
-      return false;
-    }).catch(function (error) {
-      if (announce) say('Share state could not be saved: ' + error.message);
-      return false;
-    });
+    var state =
+      api && typeof api.shareBoard === 'function' && sessionId
+        ? api.shareBoard(sessionId, sharing)
+        : Promise.resolve();
+    return state
+      .then(function () {
+        if (sharing) return push('snapshot', Object.assign({ page: 1 }, snapshotPayload()));
+        return false;
+      })
+      .catch(function (error) {
+        if (announce) say('Share state could not be saved: ' + error.message);
+        return false;
+      });
   }
 
-  if (shareBtn) shareBtn.addEventListener('click', function () {
-    if (!trainer) return;
-    setSharing(!sharing, true).then(function () {
-      say(sharing ? 'Board is shared with your student. The planner stays private.' : 'Board is private again.');
+  if (shareBtn)
+    shareBtn.addEventListener('click', function () {
+      if (!trainer) return;
+      setSharing(!sharing, true).then(function () {
+        say(
+          sharing
+            ? 'Board is shared with your student. The planner stays private.'
+            : 'Board is private again.'
+        );
+      });
     });
-  });
 
-  if (fullscreenBtn) fullscreenBtn.addEventListener('click', function () {
-    /* Close the board outright. Returning to a docked board in the dashboard
+  if (fullscreenBtn)
+    fullscreenBtn.addEventListener('click', function () {
+      /* Close the board outright. Returning to a docked board in the dashboard
        made it look like the whiteboard stayed open after leaving full screen. */
-    close();
-  });
+      close();
+    });
   document.addEventListener('fullscreenchange', function () {
     /* Native full-screen exit (Esc or the browser control) must also close the
        board for the trainer, not leave a half-open board behind. */
     if (!document.fullscreenElement && !overlay.hidden) close();
   });
-  if (toggle) toggle.addEventListener('click', function () {
-    if (!overlay.hidden) {
-      close();
-      return;
-    }
-    /* One click opens the board edge-to-edge; no second in-board click. */
-    open();
-    if (overlay.requestFullscreen) {
-      overlay.requestFullscreen().catch(function () { /* CSS full view still applies */ });
-    }
-  });
+  if (toggle)
+    toggle.addEventListener('click', function () {
+      if (!overlay.hidden) {
+        close();
+        return;
+      }
+      /* One click opens the board edge-to-edge; no second in-board click. */
+      open();
+      if (overlay.requestFullscreen) {
+        overlay.requestFullscreen().catch(function () {
+          /* CSS full view still applies */
+        });
+      }
+    });
 
   function open() {
     overlay.hidden = false;
@@ -1687,101 +2373,121 @@
     document.body.classList.remove('board-open');
     unmountPalette();
     if (toggle) toggle.setAttribute('aria-expanded', 'false');
-    if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});
+    if (document.fullscreenElement && document.exitFullscreen)
+      document.exitFullscreen().catch(function () {});
   }
 
   /* Keyboard-first board editing. The capture phase keeps these shortcuts on
      the open whiteboard instead of letting the desk board handle them first. */
-  document.addEventListener('keydown', function (event) {
-    if (overlay.hidden || !trainer) return;
-    var target = event.target;
-    var tag = (target && target.tagName || '').toLowerCase();
-    var key = (event.key || '').toLowerCase();
-    var command = event.ctrlKey || event.metaKey;
-    if (key === 'escape') closeInkPanel();
-    var zoomIn = command && (key === '=' || key === '+' || event.key === 'Equal' ||
-      event.code === 'Equal' || event.code === 'NumpadAdd');
-    var zoomOut = command && (key === '-' || key === '_' || event.key === 'Minus' ||
-      event.code === 'Minus' || event.code === 'NumpadSubtract');
-    var zoomReset = command && (key === '0' || event.code === 'Numpad0');
-    /* Handle zoom before the editable-field guard: the browser's own Ctrl+zoom
+  document.addEventListener(
+    'keydown',
+    function (event) {
+      if (overlay.hidden || !trainer) return;
+      var target = event.target;
+      var tag = ((target && target.tagName) || '').toLowerCase();
+      var key = (event.key || '').toLowerCase();
+      var command = event.ctrlKey || event.metaKey;
+      if (key === 'escape') closeInkPanel();
+      var zoomIn =
+        command &&
+        (key === '=' ||
+          key === '+' ||
+          event.key === 'Equal' ||
+          event.code === 'Equal' ||
+          event.code === 'NumpadAdd');
+      var zoomOut =
+        command &&
+        (key === '-' ||
+          key === '_' ||
+          event.key === 'Minus' ||
+          event.code === 'Minus' ||
+          event.code === 'NumpadSubtract');
+      var zoomReset = command && (key === '0' || event.code === 'Numpad0');
+      /* Handle zoom before the editable-field guard: the browser's own Ctrl+zoom
        must never fire while this board is open, even if focus is in a field. */
-    if (zoomIn || zoomOut || zoomReset) {
-      event.preventDefault();
-      event.stopPropagation();
-      setZoom(zoomIn ? zoom + 0.1 : (zoomOut ? zoom - 0.1 : 1), true);
-      return;
-    }
-    if (tag === 'input' || tag === 'textarea' || tag === 'select' ||
-        (target && target.isContentEditable)) return;
-
-    if (command && key === 'a') {
-      event.preventDefault();
-      event.stopPropagation();
-      selectAll();
-      return;
-    }
-    if (command && (key === 'z' || key === 'y')) {
-      event.preventDefault();
-      event.stopPropagation();
-      if (key === 'y' || event.shiftKey) redoBoard();
-      else undoBoard();
-      return;
-    }
-    if (key === 'delete' || key === 'backspace') {
-      event.preventDefault();
-      event.stopPropagation();
-      deleteSelection();
-      return;
-    }
-    if (key === 'escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      closeInkPanel();
-      closeToolGroups();
-      if (selection.length) {
-        selection = [];
-        redraw();
-        say('Selection cleared.');
+      if (zoomIn || zoomOut || zoomReset) {
+        event.preventDefault();
+        event.stopPropagation();
+        setZoom(zoomIn ? zoom + 0.1 : zoomOut ? zoom - 0.1 : 1, true);
+        return;
       }
-      return;
-    }
-    if (!command && !event.altKey && key === 'v') {
-      event.preventDefault();
-      event.stopPropagation();
-      setTool('select');
-      return;
-    }
-    if (!command && !event.altKey && key === 'h') {
-      event.preventDefault();
-      event.stopPropagation();
-      setTool('hand');
-      return;
-    }
-    if (!command && !event.altKey && key === 'p') {
-      event.preventDefault();
-      event.stopPropagation();
-      setTool('pen');
-      return;
-    }
-    if (!command && !event.altKey && key === 'm') {
-      event.preventDefault();
-      event.stopPropagation();
-      setTool('highlighter');
-      return;
-    }
-    if (!command && !event.altKey && key === 'e') {
-      event.preventDefault();
-      event.stopPropagation();
-      setTool('eraser');
-      return;
-    }
-    if (!command && !event.altKey && key === 'r') {
-      event.preventDefault();
-      event.stopPropagation();
-      setTool('laser');
-    }
-  }, true);
+      if (
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        (target && target.isContentEditable)
+      )
+        return;
+
+      if (command && key === 'a') {
+        event.preventDefault();
+        event.stopPropagation();
+        selectAll();
+        return;
+      }
+      if (command && (key === 'z' || key === 'y')) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (key === 'y' || event.shiftKey) redoBoard();
+        else undoBoard();
+        return;
+      }
+      if (key === 'delete' || key === 'backspace') {
+        event.preventDefault();
+        event.stopPropagation();
+        deleteSelection();
+        return;
+      }
+      if (key === 'escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeInkPanel();
+        closeToolGroups();
+        if (selection.length) {
+          selection = [];
+          redraw();
+          say('Selection cleared.');
+        }
+        return;
+      }
+      if (!command && !event.altKey && key === 'v') {
+        event.preventDefault();
+        event.stopPropagation();
+        setTool('select');
+        return;
+      }
+      if (!command && !event.altKey && key === 'h') {
+        event.preventDefault();
+        event.stopPropagation();
+        setTool('hand');
+        return;
+      }
+      if (!command && !event.altKey && key === 'p') {
+        event.preventDefault();
+        event.stopPropagation();
+        setTool('pen');
+        return;
+      }
+      if (!command && !event.altKey && key === 'm') {
+        event.preventDefault();
+        event.stopPropagation();
+        setTool('highlighter');
+        return;
+      }
+      if (!command && !event.altKey && key === 'e') {
+        event.preventDefault();
+        event.stopPropagation();
+        setTool('eraser');
+        return;
+      }
+      if (!command && !event.altKey && key === 'r') {
+        event.preventDefault();
+        event.stopPropagation();
+        setTool('laser');
+      }
+    },
+    true
+  );
 
   /* The student board is read-only and follows the trainer's share state. */
   function applyView(view) {
@@ -1804,7 +2510,7 @@
     laserItems.push({
       points: laser.points,
       expires: Date.now() + duration,
-      duration: duration
+      duration: duration,
     });
     redraw();
     if (!laserFrame) laserFrame = requestAnimationFrame(fadeLasers);
@@ -1822,14 +2528,33 @@
       return;
     }
     if (payload.type === 'stroke' && payload.ink) {
-      items.push({ kind: 'stroke', ink: payload.ink });
+      /* The durable page event may already have replayed this delta. */
+      var inkId = payload.ink.id;
+      if (
+        !inkId ||
+        !items.some(function (item) {
+          return itemId(item) === String(inkId);
+        })
+      ) {
+        items.push({ kind: 'stroke', ink: payload.ink });
+      }
     } else if (payload.type === 'image' && payload.image) {
-      items.push({ kind: 'image', image: payload.image });
-      imageCount += 1;
+      var imageId = payload.image.id;
+      if (
+        !imageId ||
+        !items.some(function (item) {
+          return itemId(item) === String(imageId);
+        })
+      ) {
+        items.push({ kind: 'image', image: payload.image });
+        imageCount += 1;
+      }
     } else if (payload.type === 'snapshot') {
       if (Array.isArray(payload.items)) {
         items = payload.items.slice(0, 300);
-        imageCount = items.filter(function (item) { return item.kind === 'image'; }).length;
+        imageCount = items.filter(function (item) {
+          return item.kind === 'image';
+        }).length;
       } else if (Array.isArray(payload.strokes)) {
         items = payload.strokes.slice(0, 300).map(function (ink) {
           return { kind: 'stroke', ink: ink };
@@ -1856,29 +2581,117 @@
 
   function poll() {
     if (!sessionId || !api || typeof api.getSessionEvents !== 'function') return;
-    api.getSessionEvents(sessionId, since).then(function (events) {
-      (events || []).forEach(function (event) {
-        if (!event || typeof event.seq !== 'number' || event.seq <= since) return;
-        since = event.seq;
-        if (event.event === 'board.shared') {
-          var shared = Boolean(event.payload && event.payload.shared);
-          if (!trainer) {
-            document.body.classList.toggle('board-shared', shared);
-            if (shared) open();
-            else close();
-            say(shared
-              ? 'Your trainer is sharing the board. The planner is hidden; only the whiteboard is shown.'
-              : 'Board sharing stopped.');
+    api
+      .getSessionEvents(sessionId, since)
+      .then(function (events) {
+        (events || []).forEach(function (event) {
+          if (!event || typeof event.seq !== 'number' || event.seq <= since) return;
+          since = event.seq;
+          if (event.event === 'board.shared') {
+            var shared = Boolean(event.payload && event.payload.shared);
+            if (!trainer) {
+              document.body.classList.toggle('board-shared', shared);
+              if (shared) open();
+              else close();
+              say(
+                shared
+                  ? 'Your trainer is sharing the board. The planner is hidden; only the whiteboard is shown.'
+                  : 'Board sharing stopped.'
+              );
+            }
+          } else if (event.event === 'board.ink' && !trainer) {
+            applyInk(event);
           }
-        } else if (event.event === 'board.ink' && !trainer) {
-          applyInk(event);
-        }
+        });
+      })
+      .catch(function () {
+        /* retry on the next tick */
       });
-    }).catch(function () { /* retry on the next tick */ });
   }
+
+  /* The separate full-board page control only writes for staff. The small
+     desk board keeps its own #pagePrev/#pageNext behaviour untouched. */
+  var nextPageBtn = document.getElementById('boardNextPage');
+  if (nextPageBtn)
+    nextPageBtn.addEventListener('click', function () {
+      if (!trainer) return;
+      addPage(null);
+    });
+
+  function realtimeSession(detail) {
+    if (!detail || typeof detail !== 'object') return null;
+    var value =
+      detail.sessionId ||
+      detail.session ||
+      detail.session_id ||
+      (detail.payload &&
+        (detail.payload.sessionId || detail.payload.session || detail.payload.session_id)) ||
+      null;
+    return value == null ? null : String(value);
+  }
+
+  window.addEventListener('mathify:whiteboard-page', function (event) {
+    var detail = event && event.detail;
+    var value = realtimeSession(detail);
+    if (!value || !sessionId || value !== String(sessionId)) return;
+    var page =
+      detail.page || (detail.payload && (detail.payload.page || detail.payload.whiteboardPage));
+    applyRemotePage(page);
+  });
+
+  window.addEventListener('mathify:whiteboard-strokes', function (event) {
+    var detail = event && event.detail;
+    var value = realtimeSession(detail);
+    if (!value || !sessionId || value !== String(sessionId)) return;
+    var payload = detail.payload || detail;
+    var pageId =
+      detail.pageId || detail.page_id || payload.pageId || payload.page_id || pageKey(payload.page);
+    var strokes = detail.strokes || detail.deltas || payload.strokes || payload.deltas;
+    applyRemoteStrokes(pageId, strokes);
+  });
+
+  function initializePages() {
+    if (pagesHydrated) return;
+    var store = canvasStore();
+    if (!store || typeof store.init !== 'function' || !sessionId) {
+      if (!pages.length) hydratePages([]);
+      return;
+    }
+    pagesHydrated = true;
+    Promise.resolve(store.init(sessionId))
+      .then(function (result) {
+        hydratePages(Array.isArray(result) ? result : (result && result.pages) || []);
+        var active = typeof store.current === 'function' ? store.current() : null;
+        if (active && pageKey(active)) {
+          var preferred = normalizePage(active);
+          if (preferred && findPage(preferred.id)) {
+            currentPage = preferred;
+            replayPage(preferred);
+          }
+        }
+        if (typeof store.subscribe === 'function') {
+          store.subscribe(function (update) {
+            var detail = update || {};
+            if (detail.pages) hydratePages(detail.pages);
+            if (detail.page) applyRemotePage(detail.page);
+            if (detail.pageId && (detail.strokes || detail.deltas)) {
+              applyRemoteStrokes(detail.pageId, detail.strokes || detail.deltas);
+            }
+          });
+        }
+      })
+      .catch(function () {
+        hydratePages([]);
+      });
+  }
+
+  window.addEventListener('mathify:canvasstore-ready', initializePages);
+  initializePages();
 
   if (trainer && params.get('board') === 'full') open();
   setInterval(poll, 1200);
   poll();
-  window.addEventListener('resize', function () { fit(); });
-}());
+  window.addEventListener('resize', function () {
+    fit();
+  });
+})();

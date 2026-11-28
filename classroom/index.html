@@ -400,8 +400,10 @@
           </button>
         </header>
         <div class="guide-body" id="guideBody" hidden>
+          <div class="guide-index-bar" id="guideIndexBar"></div>
           <p class="guide-thread" id="guideStoryThread"></p>
           <p class="guide-narration" id="guideBeatNarration"></p>
+          <p class="guide-smart-narrative" id="guideNarrative"></p>
           <div class="guide-current">
             <span class="mono">Current concept</span>
             <b id="guideCurrentConcept"></b>
@@ -416,6 +418,7 @@
             Next section locked until 3 answers are correct.
           </p>
           <ol class="guide-concepts" id="guideConcepts"></ol>
+          <div class="guide-smart-practice" id="guidePractice"></div>
           <p class="guide-closing" id="guideStoryClosing"></p>
         </div>
       </section>
@@ -2483,6 +2486,41 @@ Explain the garden plan in 60 seconds. Name the main idea, give one detail, and 
                 <path d="M20 9h-9a7 7 0 0 0 0 14h1"></path>
               </svg>
             </button>
+            <span
+              class="board-page-control trainer-only"
+              role="group"
+              aria-label="Whiteboard pages"
+            >
+              <button
+                type="button"
+                class="trainer-only"
+                id="boardNextPage"
+                aria-label="Add whiteboard page"
+                title="New page"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d="M6 3h8l4 4v14H6V3Z"></path>
+                  <path d="M14 3v5h5M10 12h4M12 10v4"></path>
+                </svg>
+                <span class="board-action-label">New page</span>
+              </button>
+              <span
+                class="board-page-indicator"
+                id="boardPageIndicator"
+                role="status"
+                aria-live="polite"
+                >Page 1 of 1</span
+              >
+            </span>
             <button
               type="button"
               class="trainer-only"
@@ -3473,6 +3511,7 @@ Explain the garden plan in 60 seconds. Name the main idea, give one detail, and 
     <script src="../shared/sessionKeepalive.js"></script>
     <script src="../shared/sessionAlerts.js"></script>
     <script src="api.js"></script>
+    <script src="canvasStore.js"></script>
     <script
       src="https://unpkg.com/livekit-client@2.25.0/dist/livekit-client.umd.js"
       integrity="sha256-Ra51QKs/7e0e50D9yipZByF5gz9hWbwE8TezYf4iTgI="
@@ -3490,6 +3529,7 @@ Explain the garden plan in 60 seconds. Name the main idea, give one detail, and 
     <script src="codingIde.js"></script>
     <script src="englishWorkspace.js"></script>
     <script src="../shared/fullBoard.js"></script>
+    <script src="smartGuide.js"></script>
     <script src="../shared/cursorRelay.js"></script>
     <script src="../shared/cursorSetup.js"></script>
   </body>

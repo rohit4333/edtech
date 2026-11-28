@@ -591,18 +591,45 @@ function visibleCopy(html) {
 }
 const pricingCopy = visibleCopy(read('pricing.html'));
 const indexCopy = visibleCopy(read('index.html'));
-[
-  'SAR 90 per session',
-  'Standard deck · 4–39 sessions',
-  'Bulk deck · 40–100 sessions',
-  '5% off every session when you book 41–100',
-  '4 / 8 / 16 / 20',
-].forEach(function (phrase) {
-  ok(pricingCopy.indexOf(phrase) !== -1, 'pricing.html visibly contains "' + phrase + '"');
-  ok(indexCopy.indexOf(phrase) !== -1, 'index.html visibly contains "' + phrase + '"');
+/* Patterns allow any whitespace/line break so Prettier reflows cannot break the
+   public pricing contract. All four tiers must be visible on both surfaces. */
+const packCopyPatterns = [
+  /SAR\s+90\s+per\s+session/,
+  /8\s+sessions\s+per\s+month/,
+  /Standard\s+deck\s*·\s*8\s*–\s*32\s+sessions/,
+  /Bulk\s+deck\s*·\s*40\s*–\s*96\s+sessions/,
+  /Choose\s+8\s*\/\s*16\s*\/\s*24\s*\/\s*32\s+sessions\s+or\s+enter\s+any\s+multiple\s+of\s+8\s*\(\s*8\s*–\s*96\s*\)\./,
+  /5%\s+off\s+every\s+session\s+when\s+you\s+book\s+8\s+or\s+16/,
+  /8%\s+off\s+every\s+session\s+when\s+you\s+book\s+24\s+or\s+32/,
+  /10%\s+off\s+every\s+session\s+when\s+you\s+book\s+40\s*–\s*72/,
+  /15%\s+off\s+every\s+session\s+when\s+you\s+book\s+80\s*–\s*96/,
+];
+packCopyPatterns.forEach(function (pattern) {
+  ok(pattern.test(pricingCopy), 'pricing.html visibly contains /' + pattern.source + '/');
+  ok(pattern.test(indexCopy), 'index.html visibly contains /' + pattern.source + '/');
 });
 const pricingHtml = read('pricing.html');
+const indexHtml = read('index.html');
+const parentHtml = read('parent/index.html');
+const wholeMonthInput =
+  /type\s*=\s*['"]number['"][\s\S]*?min\s*=\s*['"]8['"][\s\S]*?max\s*=\s*['"]96['"][\s\S]*?step\s*=\s*['"]8['"]/;
+ok(wholeMonthInput.test(pricingHtml), 'pricing.html clamps manual entry to 8–96 in steps of 8');
+ok(wholeMonthInput.test(parentHtml), 'the parent desk clamps manual entry to 8–96 in steps of 8');
+const stalePackCopy = [
+  /10\s*–\s*19/,
+  /20\s*–\s*39/,
+  /20\s*–\s*40/,
+  /40\s*–\s*100/,
+  /41\s*–\s*100/,
+  /4\s*–\s*9\s+no\s+discount/i,
+  /8\s*=\s*SAR\s+720/i,
+];
+stalePackCopy.forEach(function (pattern) {
+  ok(!pattern.test(pricingCopy + ' ' + indexCopy), 'no stale pack phrase /' + pattern.source + '/');
+});
 ok(pricingHtml.indexOf('₹') === -1, 'pricing.html uses no rupee symbol for student pricing');
+ok(indexHtml.indexOf('₹') === -1, 'index.html uses no rupee symbol for student pricing');
 ok(!/razorpay/i.test(pricingHtml), 'pricing.html makes no Razorpay payment claim');
+ok(!/razorpay/i.test(indexHtml), 'index.html makes no Razorpay payment claim');
 
 console.log('navContract: ' + checks.length + ' assertions passed');

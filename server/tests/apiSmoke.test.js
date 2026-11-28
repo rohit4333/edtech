@@ -164,30 +164,103 @@ async function main() {
     assert.strictEqual(packBefore.status, 200);
     assert.strictEqual(packBefore.body.currency, 'SAR');
     assert.strictEqual(packBefore.body.pricing.pricePerSessionSAR, 90);
+    assert.strictEqual(packBefore.body.pricing.sessionsPerMonth, 8);
+    assert.strictEqual(packBefore.body.pricing.multipleOf, 8);
+    assert.strictEqual(packBefore.body.pricing.monthLabel, '8 sessions per month');
+    assert.deepStrictEqual(packBefore.body.pricing.presets, [8, 16, 24, 32]);
+    assert.strictEqual(packBefore.body.pricing.minSessions, 8);
+    assert.strictEqual(packBefore.body.pricing.maxSessions, 96);
+    assert.strictEqual(packBefore.body.pricing.discountMinSessions, 8);
     assert.strictEqual(packBefore.body.pricing.discountPercent, 5);
+    assert.deepStrictEqual(packBefore.body.pricing.discountTiers, [
+      { minSessions: 8, maxSessions: 16, discountPercent: 5 },
+      { minSessions: 24, maxSessions: 32, discountPercent: 8 },
+      { minSessions: 40, maxSessions: 72, discountPercent: 10 },
+      { minSessions: 80, maxSessions: 96, discountPercent: 15 },
+    ]);
+    assert.ok(
+      /5%\s+off\s+every\s+session\s+when\s+you\s+book\s+8\s+or\s+16/.test(
+        packBefore.body.pricing.discountLabel
+      ) &&
+        /8%\s+off\s+every\s+session\s+when\s+you\s+book\s+24\s+or\s+32/.test(
+          packBefore.body.pricing.discountLabel
+        ) &&
+        /10%\s+off\s+every\s+session\s+when\s+you\s+book\s+40\s*–\s*72/.test(
+          packBefore.body.pricing.discountLabel
+        ) &&
+        /15%\s+off\s+every\s+session\s+when\s+you\s+book\s+80\s*–\s*96/.test(
+          packBefore.body.pricing.discountLabel
+        ),
+      'the public pricing label names all four discount tiers'
+    );
     assert.strictEqual(packBefore.body.sessionsRemaining, 8);
     const anonymousWallet = await request('GET', '/api/parent/wallet');
     assert.strictEqual(anonymousWallet.status, 401);
     const studentWallet = await request('GET', '/api/parent/wallet', undefined, student);
     assert.strictEqual(studentWallet.status, 403);
 
-    const quote40 = await request('GET', '/api/parent/pack/quote?count=40', undefined, parent);
-    assert.strictEqual(quote40.status, 200);
-    assert.strictEqual(quote40.body.quote.deck, 'bulk');
-    assert.strictEqual(quote40.body.quote.subtotalSAR, 3600);
-    assert.strictEqual(quote40.body.quote.discountSAR, 0);
-    assert.strictEqual(quote40.body.quote.totalSAR, 3600);
-    const quote41 = await request('GET', '/api/parent/pack/quote?count=41', undefined, parent);
-    assert.strictEqual(quote41.body.quote.subtotalSAR, 3690);
-    assert.strictEqual(quote41.body.quote.discountSAR, 184.5);
-    assert.strictEqual(quote41.body.quote.totalSAR, 3505.5);
-    const quote100 = await request('GET', '/api/parent/pack/quote?count=100', undefined, parent);
-    assert.strictEqual(quote100.body.quote.subtotalSAR, 9000);
-    assert.strictEqual(quote100.body.quote.totalSAR, 8550);
-    const badQuote = await request('GET', '/api/parent/pack/quote?count=3', undefined, parent);
-    assert.strictEqual(badQuote.status, 400);
+    /* Every purchasable whole month, including all four tier boundaries. */
+    const expectedQuotes = [
+      { count: 8, deck: 'standard', subtotal: 720, percent: 5, discount: 36, total: 684 },
+      { count: 16, deck: 'standard', subtotal: 1440, percent: 5, discount: 72, total: 1368 },
+      { count: 24, deck: 'standard', subtotal: 2160, percent: 8, discount: 172.8, total: 1987.2 },
+      { count: 32, deck: 'standard', subtotal: 2880, percent: 8, discount: 230.4, total: 2649.6 },
+      { count: 40, deck: 'bulk', subtotal: 3600, percent: 10, discount: 360, total: 3240 },
+      { count: 48, deck: 'bulk', subtotal: 4320, percent: 10, discount: 432, total: 3888 },
+      { count: 56, deck: 'bulk', subtotal: 5040, percent: 10, discount: 504, total: 4536 },
+      { count: 64, deck: 'bulk', subtotal: 5760, percent: 10, discount: 576, total: 5184 },
+      { count: 72, deck: 'bulk', subtotal: 6480, percent: 10, discount: 648, total: 5832 },
+      { count: 80, deck: 'bulk', subtotal: 7200, percent: 15, discount: 1080, total: 6120 },
+      { count: 88, deck: 'bulk', subtotal: 7920, percent: 15, discount: 1188, total: 6732 },
+      { count: 96, deck: 'bulk', subtotal: 8640, percent: 15, discount: 1296, total: 7344 },
+    ];
+    for (const expected of expectedQuotes) {
+      const quoted = await request(
+        'GET',
+        '/api/parent/pack/quote?count=' + expected.count,
+        undefined,
+        parent
+      );
+      assert.strictEqual(quoted.status, 200, 'quote ' + expected.count + ' is accepted');
+      assert.deepStrictEqual(
+        {
+          count: quoted.body.quote.count,
+          deck: quoted.body.quote.deck,
+          subtotalSAR: quoted.body.quote.subtotalSAR,
+          discountPercent: quoted.body.quote.discountPercent,
+          discountSAR: quoted.body.quote.discountSAR,
+          totalSAR: quoted.body.quote.totalSAR,
+          discountApplied: quoted.body.quote.discountApplied,
+        },
+        {
+          count: expected.count,
+          deck: expected.deck,
+          subtotalSAR: expected.subtotal,
+          discountPercent: expected.percent,
+          discountSAR: expected.discount,
+          totalSAR: expected.total,
+          discountApplied: true,
+        },
+        'quote ' + expected.count + ' uses its tier'
+      );
+    }
 
-    for (const count of [3, 101, 4.5, '4', null]) {
+    /* Anything that is not a positive multiple of 8 is rejected by both the
+       quote and checkout paths, including legacy presets and 79/100. */
+    for (const count of [3, 4, 10, 12, 20, 79, 100, 101, 4.5, '4', null]) {
+      const rejectedQuote = await request(
+        'GET',
+        '/api/parent/pack/quote?count=' + String(count),
+        undefined,
+        parent
+      );
+      assert.strictEqual(rejectedQuote.status, 400, 'quote ' + String(count) + ' is rejected');
+      assert.strictEqual(rejectedQuote.body.error, 'INVALID_SESSION_COUNT');
+      assert.ok(
+        /whole\s+months/i.test(rejectedQuote.body.message || '') &&
+          /8\s+sessions\s+per\s+month/.test(rejectedQuote.body.message || ''),
+        'quote rejection explains whole months'
+      );
       const rejected = await request('POST', '/api/parent/pack/checkout', { count: count }, parent);
       assert.strictEqual(rejected.status, 400, 'count ' + String(count) + ' is rejected');
       assert.strictEqual(rejected.body.error, 'INVALID_SESSION_COUNT');
@@ -196,7 +269,7 @@ async function main() {
       'POST',
       '/api/parent/pack/checkout',
       {
-        count: 4,
+        count: 8,
         amount: 1,
         currency: 'INR',
       },
@@ -208,7 +281,7 @@ async function main() {
       'POST',
       '/api/parent/pack/checkout',
       {
-        count: 4,
+        count: 8,
       },
       student
     );
@@ -221,33 +294,47 @@ async function main() {
       throw new Error('mock checkout must never call Razorpay');
     };
     try {
+      /* Immediate credit at each tier: 5%, 8%, 10% and the large 15% rate. */
+      const credit8 = await request('POST', '/api/parent/pack/checkout', { count: 8 }, parent);
+      assert.strictEqual(credit8.status, 201);
+      assert.strictEqual(credit8.body.quote.discountPercent, 5);
+      assert.strictEqual(credit8.body.quote.discountSAR, 36);
+      assert.strictEqual(credit8.body.quote.totalSAR, 684);
+      assert.strictEqual(credit8.body.receipt, '8 sessions credited · SAR 684');
+      assert.strictEqual(credit8.body.balance, 16);
+      assert.strictEqual(credit8.body.payment.provider, 'mock');
+      assert.strictEqual(credit8.body.payment.currency, 'SAR');
+      assert.strictEqual(credit8.body.pack.studentId, 'usr_student_001');
+      assert.strictEqual(/razorpay/i.test(credit8.text), false);
+
+      const credit24 = await request('POST', '/api/parent/pack/checkout', { count: 24 }, parent);
+      assert.strictEqual(credit24.status, 201);
+      assert.strictEqual(credit24.body.quote.discountPercent, 8);
+      assert.strictEqual(credit24.body.quote.discountSAR, 172.8);
+      assert.strictEqual(credit24.body.quote.totalSAR, 1987.2);
+      assert.strictEqual(credit24.body.receipt, '24 sessions credited · SAR 1987.20');
+      assert.strictEqual(credit24.body.balance, 40);
+
       const credit40 = await request('POST', '/api/parent/pack/checkout', { count: 40 }, parent);
       assert.strictEqual(credit40.status, 201);
-      assert.strictEqual(credit40.body.quote.totalSAR, 3600);
-      assert.strictEqual(credit40.body.quote.discountApplied, false);
-      assert.strictEqual(credit40.body.receipt, '40 sessions credited · SAR 3600');
-      assert.strictEqual(credit40.body.balance, 48);
-      assert.strictEqual(credit40.body.payment.provider, 'mock');
-      assert.strictEqual(credit40.body.payment.currency, 'SAR');
-      assert.strictEqual(credit40.body.pack.studentId, 'usr_student_001');
-      assert.strictEqual(/razorpay/i.test(credit40.text), false);
+      assert.strictEqual(credit40.body.quote.discountPercent, 10);
+      assert.strictEqual(credit40.body.quote.discountSAR, 360);
+      assert.strictEqual(credit40.body.quote.totalSAR, 3240);
+      assert.strictEqual(credit40.body.receipt, '40 sessions credited · SAR 3240');
+      assert.strictEqual(credit40.body.balance, 80);
 
-      const credit41 = await request('POST', '/api/parent/pack/checkout', { count: 41 }, parent);
-      assert.strictEqual(credit41.status, 201);
-      assert.strictEqual(credit41.body.quote.discountPercent, 5);
-      assert.strictEqual(credit41.body.quote.totalSAR, 3505.5);
-      assert.strictEqual(credit41.body.balance, 89);
-
-      const credit100 = await request('POST', '/api/parent/pack/checkout', { count: 100 }, parent);
-      assert.strictEqual(credit100.status, 201);
-      assert.strictEqual(credit100.body.quote.discountPercent, 5);
-      assert.strictEqual(credit100.body.quote.totalSAR, 8550);
-      assert.strictEqual(credit100.body.balance, 189);
+      const credit80 = await request('POST', '/api/parent/pack/checkout', { count: 80 }, parent);
+      assert.strictEqual(credit80.status, 201);
+      assert.strictEqual(credit80.body.quote.discountPercent, 15);
+      assert.strictEqual(credit80.body.quote.discountSAR, 1080);
+      assert.strictEqual(credit80.body.quote.totalSAR, 6120);
+      assert.strictEqual(credit80.body.receipt, '80 sessions credited · SAR 6120');
+      assert.strictEqual(credit80.body.balance, 160);
       assert.strictEqual(providerCalls, 0, 'no checkout reached an external payment provider');
 
       const packAfter = await request('GET', '/api/parent/wallet', undefined, parent);
-      assert.strictEqual(packAfter.body.sessionsRemaining, 189);
-      assert.strictEqual(db.findUserById('usr_student_001').sessionsRemaining, 189);
+      assert.strictEqual(packAfter.body.sessionsRemaining, 160);
+      assert.strictEqual(db.findUserById('usr_student_001').sessionsRemaining, 160);
     } finally {
       razorpay.createMonthlyPackOrder = savedCreateOrder;
     }

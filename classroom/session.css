@@ -1904,3 +1904,114 @@ body.board-open .top .top-r .board-rec-deck #recTime {
     transform: scale(0.8);
   }
 }
+
+/* ------------------------------------------ shared tool availability */
+/* Revoked or not-yet-ready sketch tools stay mounted and legible, but read as
+   unavailable and cannot take a pointer. The disabled attribute is the only
+   switch; no control is removed from the toolbar. */
+.full-board-tools button:disabled,
+.quiz-sketch-tools button:disabled,
+.tools .tool:disabled,
+.phone-tools .ptool:disabled {
+  opacity: 0.38;
+  filter: grayscale(1);
+  cursor: not-allowed;
+  pointer-events: none;
+  box-shadow: none;
+}
+.is-sketch-disabled .quiz-sketch-tools button {
+  pointer-events: none;
+}
+
+/* Question images take their shape from the canonical .aspect-safe rule and
+   fullBoard.js fitNaturalBox, never from a fixed height or a cropping fit. */
+.quiz-question-image.aspect-safe {
+  width: auto;
+  height: auto;
+  aspect-ratio: auto;
+  object-fit: contain;
+}
+
+/* Board share has one signal on both surfaces: red while private, green while
+   the student sees it. Teal stays reserved for the active speaker. */
+.trainer-front-card .control-row.board-share-primary {
+  border-color: #dc2626;
+  background: rgba(220, 38, 38, 0.08);
+}
+.trainer-front-card .control-row.board-share-primary b,
+.trainer-front-card .control-row.board-share-primary [data-control-label] {
+  color: #dc2626;
+}
+.trainer-front-card .control-row.board-share-primary.is-on {
+  border-color: #15803d;
+  background: rgba(21, 128, 61, 0.1);
+}
+.trainer-front-card .control-row.board-share-primary.is-on b,
+.trainer-front-card .control-row.board-share-primary.is-on [data-control-label] {
+  color: #15803d;
+}
+
+/* --------------------------------------------------- Smart Guide surfaces */
+/* Trainer-only, compact and deliberately different from the student story
+   card: a step index strip, a running narration note and practice prompts.
+   No animation here moves page content. Empty targets collapse silently. */
+.guide-index-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 5px 6px;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  background: var(--cream);
+}
+.guide-index-bar:empty {
+  display: none;
+}
+.guide-index-bar > * {
+  flex: none;
+}
+.guide-smart-narrative {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border-left: 2px solid var(--muted);
+  border-radius: 0 6px 6px 0;
+  background: rgba(14, 20, 32, 0.03);
+  font-size: 9.5px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.guide-smart-narrative:empty {
+  display: none;
+}
+.guide-smart-practice {
+  margin: 8px 0;
+  padding: 7px 8px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  background: #fffdf8;
+  font-size: 9.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.guide-smart-practice:empty {
+  display: none;
+}
+.view-student .guide-index-bar,
+.view-student .guide-smart-narrative,
+.view-student .guide-smart-practice {
+  display: none !important;
+}
+
+@media (max-width: 640px) {
+  .guide-index-bar {
+    gap: 3px;
+    padding: 4px 5px;
+  }
+  .guide-smart-narrative,
+  .guide-smart-practice {
+    padding: 5px 7px;
+    font-size: 9px;
+  }
+}

@@ -26,6 +26,7 @@ const parentApp = read('parent/app.js');
 const notificationInbox = read('shared/notificationInbox.js');
 const packPolicy = require('../config/policy.json');
 const packService = read('server/services/packCheckoutService.js');
+const packPricing = require('../services/packCheckoutService').publicPricing();
 const parentRoutes = read('server/routes/parentReminders.js');
 
 let checks = 0;
@@ -223,14 +224,42 @@ function balanceSurfaceChecks() {
   const rules = packPolicy.parentPack || packPolicy;
   ok(rules.currency === 'SAR', 'pack policy is SAR-only');
   ok(rules.pricePerSessionSAR === 90, 'pack policy pins SAR 90 per session');
-  ok(rules.minSessions === 4 && rules.maxSessions === 100, 'pack policy pins 4–100 sessions');
-  ok(rules.standardMax === 39 && rules.bulkMin === 40, 'pack policy pins the deck boundary');
+  ok(rules.minSessions === 8 && rules.maxSessions === 96, 'pack policy pins 8–96 sessions');
+  ok(rules.sessionsPerMonth === 8 && rules.multipleOf === 8, 'pack policy pins whole months of 8');
+  ok(rules.standardMax === 32 && rules.bulkMin === 40, 'pack policy pins the deck boundary');
+  const expectedTiers = JSON.stringify([
+    { minSessions: 8, maxSessions: 16, discountPercent: 5 },
+    { minSessions: 24, maxSessions: 32, discountPercent: 8 },
+    { minSessions: 40, maxSessions: 72, discountPercent: 10 },
+    { minSessions: 80, maxSessions: 96, discountPercent: 15 },
+  ]);
   ok(
-    rules.discountMinSessions === 41 && rules.discountPercent === 5,
-    'pack policy starts the 5% discount at 41 sessions'
+    JSON.stringify(rules.discountTiers) === expectedTiers &&
+      JSON.stringify(packPolicy.discountTiers) === expectedTiers,
+    'both policy blocks carry the four exact discount tiers'
   );
-  ok(JSON.stringify(rules.presets) === '[4,8,16,20]', 'pack policy pins the four presets');
+  ok(
+    rules.discountMinSessions === 8 && rules.discountPercent === 5,
+    'pack policy keeps backward-compatible first-tier scalars'
+  );
+  ok(JSON.stringify(rules.presets) === '[8,16,24,32]', 'pack policy pins the four presets');
+  ok(packPricing.monthLabel === '8 sessions per month', 'public pricing exposes the month label');
+  ok(
+    packPricing.sessionsPerMonth === 8 && packPricing.multipleOf === 8,
+    'public pricing pins multiples of 8'
+  );
+  [
+    /5%\s+off\s+every\s+session\s+when\s+you\s+book\s+8\s+or\s+16/,
+    /8%\s+off\s+every\s+session\s+when\s+you\s+book\s+24\s+or\s+32/,
+    /10%\s+off\s+every\s+session\s+when\s+you\s+book\s+40\s*–\s*72/,
+    /15%\s+off\s+every\s+session\s+when\s+you\s+book\s+80\s*–\s*96/,
+  ].forEach(function (pattern) {
+    has(packPricing.discountLabel, pattern, 'the service copy includes /' + pattern.source + '/');
+  });
   has(packService, /function\s+quote\s*\(/, 'the service owns quote computation');
+  has(packService, /integerCount\s*\([^)]*config/, 'count validation shares the policy limits');
+  has(packService, /value\s*%\s*multiple\s*!==\s*0/, 'non-multiples of 8 are rejected');
+  has(packService, /Choose whole months/, 'the rejection explains whole-month packs');
   has(packService, /async\s+function\s+checkout\s*\(/, 'the service owns mock checkout');
   has(packService, /addSessions\s*\(/, 'checkout credits through addSessions');
   lacks(
@@ -257,25 +286,34 @@ function balanceSurfaceChecks() {
   );
   has(
     parentHtml,
-    /Standard deck\s*&middot;|Standard deck\s*·\s*4\s*–\s*39\s+sessions/,
+    /Standard\s+deck\s*·\s*8\s*–\s*32\s+sessions/,
     'the standard deck copy is visible'
   );
-  has(parentHtml, /Bulk deck\s*·\s*40\s*–\s*100\s+sessions/, 'the bulk deck copy is visible');
+  has(parentHtml, /Bulk\s+deck\s*·\s*40\s*–\s*96\s+sessions/, 'the bulk deck copy is visible');
   has(parentHtml, /SAR\s+90\s+per\s+session/, 'the per-session price is visible');
+  has(parentHtml, /8\s+sessions\s+per\s+month/, 'the whole-month copy is visible');
   has(
     parentHtml,
-    /5%\s+off\s+every\s+session\s+when\s+you\s+book\s+41\s*–\s*100/,
-    'the discount threshold is visible'
+    /Choose\s+8\s*\/\s*16\s*\/\s*24\s*\/\s*32\s+sessions\s+or\s+enter\s+any\s+multiple\s+of\s+8\s*\(\s*8\s*–\s*96\s*\)\./,
+    'the parent desk explains the four presets and the 8–96 range'
+  );
+  [
+    /5%\s+off\s+every\s+session\s+when\s+you\s+book\s+8\s+or\s+16/,
+    /8%\s+off\s+every\s+session\s+when\s+you\s+book\s+24\s+or\s+32/,
+    /10%\s+off\s+every\s+session\s+when\s+you\s+book\s+40\s*–\s*72/,
+    /15%\s+off\s+every\s+session\s+when\s+you\s+book\s+80\s*–\s*96/,
+  ].forEach(function (pattern) {
+    has(parentHtml, pattern, 'parent copy includes /' + pattern.source + '/');
+  });
+  has(
+    parentHtml,
+    /data-count\s*=\s*['"]8['"][\s\S]*data-count\s*=\s*['"]16['"][\s\S]*data-count\s*=\s*['"]24['"][\s\S]*data-count\s*=\s*['"]32['"]/,
+    'all four whole-month presets are rendered'
   );
   has(
     parentHtml,
-    /data-count\s*=\s*['"]4['"][\s\S]*data-count\s*=\s*['"]8['"][\s\S]*data-count\s*=\s*['"]16['"][\s\S]*data-count\s*=\s*['"]20['"]/,
-    'all four presets are rendered'
-  );
-  has(
-    parentHtml,
-    /type\s*=\s*['"]number['"][\s\S]*min\s*=\s*['"]4['"][\s\S]*max\s*=\s*['"]100['"]/,
-    'the manual input is clamped to 4–100'
+    /type\s*=\s*['"]number['"][\s\S]*min\s*=\s*['"]8['"][\s\S]*max\s*=\s*['"]96['"][\s\S]*step\s*=\s*['"]8['"]/,
+    'the manual input is clamped to 8–96 in steps of 8'
   );
   has(parentHtml, /Confirm\s*(?:&amp;|&)\s*add\s+sessions/, 'the confirm button is present');
   has(parentHtml, /Current\s+balance/i, 'the current balance is labelled');
@@ -301,6 +339,10 @@ function balanceSurfaceChecks() {
   has(parentApp, /body\s*:\s*\{\s*count\s*:\s*count\s*\}/, 'the desk sends only the session count');
   has(parentApp, /left\s*·\s*renewal\s+needed/, 'the alarming balance copy is rendered');
   has(parentApp, /sessions\s+credited\s*·\s*SAR\s*/, 'a receipt is shown after checkout');
+  has(parentApp, /PACK_SESSIONS_PER_MONTH\s*=\s*8/, 'the desk pins eight sessions per month');
+  has(parentApp, /PACK_MIN\s*=\s*8[\s\S]*PACK_MAX\s*=\s*96/, 'the desk pins the 8–96 range');
+  has(parentApp, /count\s*%\s*PACK_SESSIONS_PER_MONTH\s*===\s*0/, 'the desk rejects non-multiples');
+  has(parentApp, /Choose whole months/, 'the desk explains whole-month packs');
 
   /* Shared inbox: real unread count, child-scoped notices, safe balance link. */
   has(notificationInbox, /mode\s*===\s*['"]parent['"]/, 'the shared inbox supports parent mode');
@@ -326,6 +368,28 @@ function balanceSurfaceChecks() {
   has(shell, /renderParentBalance\s*\(/, 'the shell owns a balance renderer');
   has(shell, /['"]\/parent\/pack\/checkout['"]/, 'the shell checkout calls the parent API');
   has(shell, /body\s*:\s*\{\s*count\s*:\s*count\s*\}/, 'the shell sends only the session count');
+  has(shell, /validPackCount\s*\(/, 'the shell validates whole-month counts');
+  has(shell, /count\s*%\s*8\s*===\s*0/, 'the shell rejects non-multiples of 8');
+  has(shell, /count\s*>=\s*8[\s\S]*count\s*<=\s*96/, 'the shell pins the 8–96 range');
+  has(shell, /8\s+sessions\s+per\s+month/, 'the shell shows the whole-month copy');
+  [
+    /5%\s+off\s+every\s+session\s+when\s+you\s+book\s+8\s+or\s+16/,
+    /8%\s+off\s+every\s+session\s+when\s+you\s+book\s+24\s+or\s+32/,
+    /10%\s+off\s+every\s+session\s+when\s+you\s+book\s+40\s*–\s*72/,
+    /15%\s+off\s+every\s+session\s+when\s+you\s+book\s+80\s*–\s*96/,
+  ].forEach(function (pattern) {
+    has(shell, pattern, 'unified shell copy includes /' + pattern.source + '/');
+  });
+  has(
+    shell,
+    /\[\s*8\s*,\s*16\s*,\s*24\s*,\s*32\s*\]/,
+    'the shell renders the four whole-month presets'
+  );
+  has(
+    shell,
+    /input\.min\s*=\s*['"]8['"][\s\S]*input\.max\s*=\s*['"]96['"][\s\S]*input\.step\s*=\s*['"]8['"]/,
+    'the shell manual input is clamped to 8–96 in steps of 8'
+  );
 }
 
 async function httpChecks() {

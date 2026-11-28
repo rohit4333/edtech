@@ -13,15 +13,17 @@ router.use(auth.requireAuth);
 router.use(auth.requireRole('student', 'founder'));
 
 router.get('/dashboard', function (req, res, next) {
-  Promise.resolve(db.listSessionsForUser(req.user)).then(function (sessions) {
-    return Promise.resolve(typeof db.listPracticeBatches === 'function'
-      ? db.listPracticeBatches()
-      : []).then(function (batches) {
-      return res.json({
-        dashboard: serializers.toStudentDashboard(req.user, sessions, batches)
+  Promise.resolve(db.listSessionsForUser(req.user))
+    .then(function (sessions) {
+      return Promise.resolve(
+        typeof db.listPracticeBatches === 'function' ? db.listPracticeBatches() : []
+      ).then(function (batches) {
+        return res.json({
+          dashboard: serializers.toStudentDashboard(req.user, sessions, batches),
+        });
       });
-    });
-  }).catch(next);
+    })
+    .catch(next);
 });
 
 /* The dashboard stays open so a post-demo family can still reach payments and
@@ -34,13 +36,14 @@ router.get('/sessions/:sessionId', auth.loadSession, function (req, res) {
      released only when a trainer has explicitly granted them on the server. */
   const studentSafeSession = serializers.stripTrainerOnlyFields(req.sessionRecord);
   const grantedHints = {};
-  Object.keys((studentSafeSession.quiz && studentSafeSession.quiz.grantedHints) || {})
-    .forEach(function (questionId) {
+  Object.keys((studentSafeSession.quiz && studentSafeSession.quiz.grantedHints) || {}).forEach(
+    function (questionId) {
       const value = studentSafeSession.quiz.grantedHints[questionId];
       grantedHints[questionId] = value && typeof value === 'object' ? value.hint : value;
-    });
+    }
+  );
   return res.json({
-    session: serializers.toStudentSession(studentSafeSession, { grantedHints: grantedHints })
+    session: serializers.toStudentSession(studentSafeSession, { grantedHints: grantedHints }),
   });
 });
 
@@ -55,123 +58,207 @@ router.post('/sessions/:sessionId/quiz/selection', auth.loadSession, function (r
   });
   const optionIndex = Number(body.optionIndex);
 
-  if (!question || !Number.isInteger(optionIndex) ||
-      optionIndex < 0 || optionIndex >= question.options.length) {
-    return res.status(400).json({ error: 'INVALID_SELECTION', message: 'Unknown question or option.' });
+  if (
+    !question ||
+    !Number.isInteger(optionIndex) ||
+    optionIndex < 0 ||
+    optionIndex >= question.options.length
+  ) {
+    return res
+      .status(400)
+      .json({ error: 'INVALID_SELECTION', message: 'Unknown question or option.' });
   }
-  if (session.quiz.status !== 'live' || ['answering', 'recheck'].indexOf(session.quiz.phase) === -1) {
+  if (
+    session.quiz.status !== 'live' ||
+    ['answering', 'recheck'].indexOf(session.quiz.phase) === -1
+  ) {
     return res.status(409).json({
       error: 'QUIZ_NOT_ACCEPTING_SELECTION',
-      message: 'Selection is available only while the question is answerable.'
+      message: 'Selection is available only while the question is answerable.',
     });
   }
   if (session.quiz.currentQuestionId && question.id !== session.quiz.currentQuestionId) {
-    return res.status(409).json({ error: 'WRONG_QUESTION', message: 'This is not the current question.' });
+    return res
+      .status(409)
+      .json({ error: 'WRONG_QUESTION', message: 'This is not the current question.' });
   }
   const attempts = Array.isArray(session.quiz.attempts) ? session.quiz.attempts : [];
-  if (attempts.some(function (item) { return item.questionId === question.id; })) {
+  if (
+    attempts.some(function (item) {
+      return item.questionId === question.id;
+    })
+  ) {
     return res.status(409).json({
       error: 'ALREADY_ANSWERED',
-      message: 'The saved choice cannot be changed after submission.'
+      message: 'The saved choice cannot be changed after submission.',
     });
   }
 
   const at = new Date().toISOString();
-  return Promise.resolve(db.updateSession(session.id, function (current) {
-    current.quiz.liveSelections = current.quiz.liveSelections || {};
-    current.quiz.liveSelections[question.id] = { optionIndex: optionIndex, at: at };
-    return current;
-  })).then(function () {
+  return Promise.resolve(
+    db.updateSession(session.id, function (current) {
+      current.quiz.liveSelections = current.quiz.liveSelections || {};
+      current.quiz.liveSelections[question.id] = { optionIndex: optionIndex, at: at };
+      return current;
+    })
+  ).then(function () {
     realtime.publish(session.id, 'quiz.option.selected', {
       questionId: question.id,
       optionIndex: optionIndex,
       fromRole: 'student',
-      at: at
+      at: at,
     });
     return res.json({
       ok: true,
-      selected: { questionId: question.id, optionIndex: optionIndex, at: at }
+      selected: { questionId: question.id, optionIndex: optionIndex, at: at },
     });
   });
 });
 
-router.post('/sessions/:sessionId/quiz/answers', auth.loadSession, function (req, res) {
+router.post('/sessions/:sessionId/quiz/answers', auth.loadSession, async function (req, res, next) {
   const body = req.body || {};
   const session = req.sessionRecord;
+  const sessionId = req.params.sessionId;
   /* Resolve questions exactly as the session serializers do. An English
      session with no stored quiz questions exposes a synthesized bank, so its
      ids must be answerable here too; there is no math-bank lookup. */
   const storedQuestions = Array.isArray(session.quiz.questions) ? session.quiz.questions : [];
   const questions = serializers.quizQuestionsFor(session);
-  const question = questions.find(function (item) { return item.id === body.questionId; });
+  const question = questions.find(function (item) {
+    return item.id === body.questionId;
+  });
   const optionIndex = Number(body.optionIndex);
 
-  if (!question || !Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= question.options.length) {
-    return res.status(400).json({ error: 'INVALID_ANSWER', message: 'Unknown question or option.' });
+  if (
+    !question ||
+    !Number.isInteger(optionIndex) ||
+    optionIndex < 0 ||
+    optionIndex >= question.options.length
+  ) {
+    return res
+      .status(400)
+      .json({ error: 'INVALID_ANSWER', message: 'Unknown question or option.' });
   }
   if (session.quiz.status !== 'live') {
-    return res.status(409).json({ error: 'QUIZ_NOT_LIVE', message: 'Quiz is not accepting answers.' });
+    return res
+      .status(409)
+      .json({ error: 'QUIZ_NOT_LIVE', message: 'Quiz is not accepting answers.' });
   }
   if (['answering', 'recheck'].indexOf(session.quiz.phase) === -1) {
     return res.status(409).json({
       error: 'QUIZ_NOT_ACCEPTING_ANSWERS',
-      message: 'Feedback is pending, reteach is active, or the quiz is complete.'
+      message: 'Feedback is pending, reteach is active, or the quiz is complete.',
     });
   }
   /* A synthesized English bank may inherit a stale math question pointer from
      a legacy session. That pointer is not one of the exposed questions, so it
      must not block a serialized bank id. Stored quizzes keep the strict check. */
   const currentId = session.quiz.currentQuestionId;
-  const currentIsExposed = questions.some(function (item) { return item.id === currentId; });
+  const currentIsExposed = questions.some(function (item) {
+    return item.id === currentId;
+  });
   const synthesizedQuiz = storedQuestions.length === 0 && questions.length > 0;
   if (currentId && (currentIsExposed || !synthesizedQuiz) && question.id !== currentId) {
-    return res.status(409).json({ error: 'WRONG_QUESTION', message: 'This is not the current question.' });
+    return res
+      .status(409)
+      .json({ error: 'WRONG_QUESTION', message: 'This is not the current question.' });
   }
-  const alreadyAnswered = session.quiz.attempts.some(function (item) { return item.questionId === question.id; });
+  const alreadyAnswered = session.quiz.attempts.some(function (item) {
+    return item.questionId === question.id;
+  });
   if (alreadyAnswered) {
-    return res.status(409).json({ error: 'ALREADY_ANSWERED', message: 'This question was already answered.' });
+    return res
+      .status(409)
+      .json({ error: 'ALREADY_ANSWERED', message: 'This question was already answered.' });
   }
 
-  const attempt = {
-    id: 'attempt_' + Date.now() + '_' + question.id,
-    questionId: question.id,
-    optionIndex: optionIndex,
-    correct: optionIndex === question.answerIndex,
-    at: new Date().toISOString()
-  };
+  /* Launched questions are stamped with the planner concept by the trainer
+     side; the planner itself is a server-only fallback, never guessed from the
+     answer content. Both facade calls are awaited so live Supabase mode sees
+     the same completed state as mock mode. */
+  try {
+    let conceptId =
+      question.conceptId ||
+      question.concept_id ||
+      session.quiz.conceptId ||
+      session.quiz.concept_id ||
+      null;
+    if (!conceptId) {
+      const items = await db.listPlannerItems(sessionId);
+      const pending = (Array.isArray(items) ? items : []).find(function (item) {
+        return (
+          !item || !(item.isCompleted === true || item.is_completed === true || item.done === true)
+        );
+      });
+      conceptId = pending ? pending.id || pending.conceptId || pending.concept_id || null : null;
+    }
 
-  return Promise.resolve(db.updateSession(session.id, function (current) {
-    current.quiz.attempts.push(attempt);
-    current.quiz.liveSelections = current.quiz.liveSelections || {};
-    current.quiz.liveSelections[question.id] = { optionIndex: optionIndex, at: attempt.at };
-    current.quiz.phase = 'awaiting_reveal';
-    return current;
-  })).then(function (updated) {
+    const attempt = {
+      id: 'attempt_' + Date.now() + '_' + question.id,
+      questionId: question.id,
+      optionIndex: optionIndex,
+      correct: optionIndex === question.answerIndex,
+      at: new Date().toISOString(),
+    };
+    if (conceptId) {
+      attempt.conceptId = conceptId;
+      attempt.concept_id = conceptId;
+    }
+
+    await db.updateSession(session.id, function (current) {
+      current.quiz.attempts.push(attempt);
+      current.quiz.liveSelections = current.quiz.liveSelections || {};
+      current.quiz.liveSelections[question.id] = { optionIndex: optionIndex, at: attempt.at };
+      current.quiz.phase = 'awaiting_reveal';
+      return current;
+    });
+
+    /* Mirror the concept onto a persisted attempt row when one exists; in mock
+       mode the attempt is inside the session, in live mode it may be a row. */
+    if (conceptId && (await db.findQuizAttempt(attempt.id))) {
+      await db.updateQuizAttempt(attempt.id, { concept_id: conceptId });
+    }
+
+    if (conceptId && optionIndex === question.answerIndex) {
+      await db.updatePlannerItem(conceptId, { is_completed: true });
+      /* Completion state only: no key, index, explanation, hint, notes or
+         narration may travel on the shared realtime channel. */
+      realtime.publish(session.id, 'planner.updated', {
+        conceptId: conceptId,
+        isCompleted: true,
+      });
+    }
+
     /* Never broadcast correctness or the answer key on the shared channel.
        The chosen option is the student's own saved answer, not a result. */
     realtime.publish(session.id, 'quiz.answer.saved', {
       questionId: question.id,
       attemptId: attempt.id,
       optionIndex: optionIndex,
-      at: attempt.at
+      at: attempt.at,
     });
     realtime.publish(session.id, 'quiz.option.selected', {
       questionId: question.id,
       optionIndex: optionIndex,
       fromRole: 'student',
-      at: attempt.at
+      at: attempt.at,
     });
 
+    /* `saved` is the required boolean; savedAnswer keeps the old nested shape
+       for clients that still read it. Correctness stays behind trainer reveal. */
     return res.json({
       attemptId: attempt.id,
-      saved: {
+      saved: true,
+      savedAnswer: {
         questionId: question.id,
         optionIndex: optionIndex,
-        at: attempt.at
+        at: attempt.at,
       },
-      phase: updated.quiz.phase
+      phase: 'awaiting_reveal',
     });
-  });
+  } catch (error) {
+    return next(error);
+  }
 });
 
 /* Correctness is released only after the trainer reveals that question. The
@@ -192,7 +279,7 @@ router.get('/sessions/:sessionId/quiz/attempts/:attemptId', auth.loadSession, fu
     return res.json({
       attemptId: attempt.id,
       questionId: attempt.questionId,
-      revealed: false
+      revealed: false,
     });
   }
 
@@ -200,7 +287,7 @@ router.get('/sessions/:sessionId/quiz/attempts/:attemptId', auth.loadSession, fu
     attemptId: attempt.id,
     questionId: attempt.questionId,
     revealed: true,
-    correct: attempt.correct === true
+    correct: attempt.correct === true,
   });
 });
 
@@ -208,12 +295,13 @@ router.get('/sessions/:sessionId/quiz/attempts/:attemptId', auth.loadSession, fu
 router.get('/me/curriculum', async function (req, res) {
   try {
     const profile = await curriculumRepository.get(req.user.id);
-    if (!profile) return res.json({ curriculum: null, adapter: curriculumRepository.adapterName() });
+    if (!profile)
+      return res.json({ curriculum: null, adapter: curriculumRepository.adapterName() });
     return res.json({ curriculum: profile, adapter: curriculumRepository.adapterName() });
   } catch (error) {
     return res.status(error.status || 502).json({
       error: error.code || 'CURRICULUM_REQUEST_FAILED',
-      message: error.message
+      message: error.message,
     });
   }
 });
@@ -229,14 +317,15 @@ router.post('/practice/batch', async function (req, res) {
       batchSize: masteryPractice.BATCH_SIZE,
       topicLimit: masteryPractice.MAX_TOPIC_QUESTIONS,
       topicRemaining: batch.topicRemaining,
-      unlimitedTopics: true
+      unlimitedTopics: true,
     });
   } catch (error) {
     return res.status(error.status || 500).json({
       error: error.code || 'PRACTICE_FAILED',
-      message: error.status === 400 || error.status === 409
-        ? error.message
-        : 'Practice could not be started.'
+      message:
+        error.status === 400 || error.status === 409
+          ? error.message
+          : 'Practice could not be started.',
     });
   }
 });
@@ -248,7 +337,7 @@ router.get('/practice/batch/:batchId', async function (req, res) {
   } catch (error) {
     return res.status(error.status || 500).json({
       error: error.code || 'PRACTICE_FAILED',
-      message: 'That practice batch is unavailable.'
+      message: 'That practice batch is unavailable.',
     });
   }
 });
@@ -256,14 +345,20 @@ router.get('/practice/batch/:batchId', async function (req, res) {
 router.post('/practice/batch/:batchId/answer', async function (req, res) {
   try {
     const body = req.body || {};
-    const result = await masteryPractice.answer(req.params.batchId, body.questionId, body.optionIndex, req.user);
+    const result = await masteryPractice.answer(
+      req.params.batchId,
+      body.questionId,
+      body.optionIndex,
+      req.user
+    );
     return res.json({ result: result });
   } catch (error) {
     return res.status(error.status || 500).json({
       error: error.code || 'PRACTICE_FAILED',
-      message: error.status === 400 || error.status === 409
-        ? error.message
-        : 'Your answer could not be saved.'
+      message:
+        error.status === 400 || error.status === 409
+          ? error.message
+          : 'Your answer could not be saved.',
     });
   }
 });
@@ -275,19 +370,23 @@ router.post('/tutor/query', async function (req, res) {
   const ownId = req.user.id;
 
   if (body.studentId && body.studentId !== ownId && req.user.role !== 'founder') {
-    return res.status(403).json({ error: 'FORBIDDEN', message: 'You can only ask for your own tutor.' });
+    return res
+      .status(403)
+      .json({ error: 'FORBIDDEN', message: 'You can only ask for your own tutor.' });
   }
   if (body.sessionId) {
     const session = await db.findSession(body.sessionId);
     if (!session || !auth.canAccessSession(req.user, session)) {
-      return res.status(403).json({ error: 'FORBIDDEN', message: 'You are not part of this session.' });
+      return res
+        .status(403)
+        .json({ error: 'FORBIDDEN', message: 'You are not part of this session.' });
     }
   }
 
   const result = await chatAssistant.reply('student', body.question, {
     studentId: body.studentId || ownId,
     sessionId: body.sessionId || null,
-    actor: req.user
+    actor: req.user,
   });
   return res.json({ reply: result.reply, source: result.source });
 });

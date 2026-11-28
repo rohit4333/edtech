@@ -233,35 +233,43 @@
             <div class="deck-grid">
               <article class="deck-card" id="standardDeck">
                 <span class="mono">Everyday</span>
-                <h2>Standard deck · 4–39 sessions</h2>
+                <h2>Standard deck · 8–32 sessions</h2>
                 <p class="deck-rate">SAR 90 per session</p>
-                <p class="deck-note">Pay only for the classes you choose.</p>
+                <p class="deck-note">8 sessions per month. Pay only for whole months.</p>
               </article>
               <article class="deck-card" id="bulkDeck">
                 <span class="mono">Save more</span>
-                <h2>Bulk deck · 40–100 sessions</h2>
+                <h2>Bulk deck · 40–96 sessions</h2>
                 <p class="deck-rate">SAR 90 per session</p>
-                <p class="deck-note">5% off every session when you book 41–100</p>
+                <p class="deck-note">5% off every session when you book 8 or 16</p>
+                <p class="deck-note">8% off every session when you book 24 or 32</p>
+                <p class="deck-note">10% off every session when you book 40–72</p>
+                <p class="deck-note">15% off every session when you book 80–96</p>
               </article>
             </div>
 
             <form class="pack-form" id="packForm">
               <span class="mono">Choose sessions</span>
+              <p class="deck-note">
+                Choose 8 / 16 / 24 / 32 sessions or enter any multiple of 8 (8–96).
+              </p>
               <div class="preset-row" id="packPresets" role="group" aria-label="Session presets">
-                <button type="button" class="btn preset-btn" data-count="4">4</button>
                 <button type="button" class="btn preset-btn" data-count="8">8</button>
                 <button type="button" class="btn preset-btn" data-count="16">16</button>
-                <button type="button" class="btn preset-btn" data-count="20">20</button>
+                <button type="button" class="btn preset-btn" data-count="24">24</button>
+                <button type="button" class="btn preset-btn" data-count="32">32</button>
               </div>
-              <label class="sr-only" for="packCount">Number of sessions (4 to 100)</label>
+              <label class="sr-only" for="packCount"
+                >Number of sessions (8 to 96, multiples of 8)</label
+              >
               <div class="pack-count-row">
                 <input
                   id="packCount"
                   name="count"
                   type="number"
-                  min="4"
-                  max="100"
-                  step="1"
+                  min="8"
+                  max="96"
+                  step="8"
                   inputmode="numeric"
                   value="8"
                   required
