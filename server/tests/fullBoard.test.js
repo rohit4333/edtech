@@ -444,6 +444,7 @@ async function main() {
     const classroomApp = readAsset('classroom/app.js');
     const sessionJs = readAsset('classroom/session.js');
     const plannerJs = readAsset('lms/planner.js');
+    const compactFullBoardCss = fullBoardCss.replace(/\s*([{}:;,])\s*/g, '$1').replace(/;}/g, '}');
     ok(
       tokens.indexOf('--ink-arrow:') !== -1 &&
         tokens.indexOf("fill='%230E1420' stroke='%23FFFFFF'") !== -1 &&
@@ -451,10 +452,10 @@ async function main() {
         tokens.indexOf('3 1, default') !== -1 &&
         /cursor:\s*var\(--ink-arrow,\s*default\)/.test(room) &&
         room.indexOf('cursor:none') === -1 &&
-        fullBoardCss.indexOf('cursor:var(--ink-arrow,default)') !== -1 &&
-        fullBoardCss.indexOf(
-          '.full-board.tool-select .full-board-canvas-wrap canvas{cursor:var(--ink-arrow,default)}'
-        ) !== -1,
+        compactFullBoardCss.indexOf('cursor:var(--ink-arrow,default)') !== -1 &&
+        /\.full-board\.tool-select \.full-board-canvas-wrap canvas\{cursor:var\(--ink-arrow,default\);?\}/.test(
+          compactFullBoardCss
+        ),
       'every board surface uses a compact dark arrow pointer with a light outline; non-sketching tools keep it'
     );
     ok(
@@ -478,18 +479,19 @@ async function main() {
         tokens.indexOf('--board-cursor-highlighter:') !== -1 &&
         tokens.indexOf('--board-cursor-eraser:') !== -1 &&
         tokens.indexOf('--board-cursor-laser:') !== -1 &&
-        fullBoardCss.indexOf(
+        compactFullBoardCss.indexOf(
           '.full-board.tool-pen .full-board-canvas-wrap canvas{cursor:var(--board-cursor-pen,var(--ink-arrow,default))}'
         ) !== -1 &&
-        fullBoardCss.indexOf('.full-board.tool-highlighter .full-board-canvas-wrap canvas,') !==
-          -1 &&
-        fullBoardCss.indexOf(
+        compactFullBoardCss.indexOf(
+          '.full-board.tool-highlighter .full-board-canvas-wrap canvas,'
+        ) !== -1 &&
+        compactFullBoardCss.indexOf(
           '.full-board.tool-marker .full-board-canvas-wrap canvas{cursor:var(--board-cursor-highlighter,var(--ink-arrow,default))}'
         ) !== -1 &&
-        fullBoardCss.indexOf(
+        compactFullBoardCss.indexOf(
           '.full-board.tool-eraser .full-board-canvas-wrap canvas{cursor:var(--board-cursor-eraser,var(--ink-arrow,default))}'
         ) !== -1 &&
-        fullBoardCss.indexOf(
+        compactFullBoardCss.indexOf(
           '.full-board.tool-laser .full-board-canvas-wrap canvas{cursor:var(--board-cursor-laser,var(--ink-arrow,default))}'
         ) !== -1 &&
         fullBoardJs.indexOf(
@@ -509,10 +511,10 @@ async function main() {
         fullBoardJs.indexOf('function eraserTouches(') !== -1 &&
         fullBoardJs.indexOf('function eraseAt(p)') !== -1 &&
         fullBoardJs.indexOf("if (tool === 'eraser') {") !== -1 &&
-        fullBoardJs.indexOf('eraseDrag.removed = eraseDrag.removed.concat(eraseAt([') !== -1 &&
+        /eraseDrag\.removed\s*=\s*eraseDrag\.removed\.concat\(\s*eraseAt\(\[/.test(fullBoardJs) &&
         fullBoardJs.indexOf('deleteUndo.push(erased)') !== -1 &&
         fullBoardJs.indexOf("COLORS[stroke.tool === 'eraser' ? 'paper'") === -1 &&
-        fullBoardJs.indexOf("? 'grab' : '');") !== -1,
+        /\?\s*'grab'\s*:\s*'';?/.test(fullBoardJs),
       'the eraser deletes whole drawn strokes and empty canvas keeps the compact select cursor'
     );
     ok(
@@ -539,7 +541,7 @@ async function main() {
         /\$\$\('\.trainer-only'\)\.forEach\(function \(el\) \{\s*el\.remove\(\);\s*\}\);/.test(
           sessionJs
         ) &&
-        fullBoardCss.indexOf('body.board-open.view-student .full-board-tools') !== -1,
+        compactFullBoardCss.indexOf('body.board-open.view-student .full-board-tools') !== -1,
       'laser pen and zoom controls stay on the trainer dashboard, never on the child board'
     );
     const ratioBlock = fullBoardJs.match(/function fitNaturalBox\([\s\S]*?\n {2}\}/);
@@ -564,51 +566,53 @@ async function main() {
       'one fixed natural-ratio rule covers quiz, board and uploaded images on every screen'
     );
     ok(
-      fullBoardCss.indexOf('body.board-open .top .full-board-tools') !== -1 &&
-        /\.full-board \.full-board-canvas-wrap\{[^}]*inset:0/.test(fullBoardCss) &&
-        fullBoardCss.indexOf('dock-left') === -1 &&
-        fullBoardCss.indexOf('board-dock-left') === -1,
+      compactFullBoardCss.indexOf('body.board-open .top .full-board-tools') !== -1 &&
+        /\.full-board \.full-board-canvas-wrap\{[^}]*inset:0/.test(compactFullBoardCss) &&
+        compactFullBoardCss.indexOf('dock-left') === -1 &&
+        compactFullBoardCss.indexOf('board-dock-left') === -1,
       'the canvas fills the viewport while the tools live in their own floating deck'
     );
     ok(
-      fullBoardCss.indexOf('body.board-open .top{') !== -1 &&
-        fullBoardCss.indexOf(
+      compactFullBoardCss.indexOf('body.board-open .top{') !== -1 &&
+        compactFullBoardCss.indexOf(
           'background:transparent;box-shadow:none;backdrop-filter:none;pointer-events:none'
         ) !== -1 &&
-        fullBoardCss.indexOf(
-          'body.board-open .top .board-rec-deck,\nbody.board-open .top .full-board-tools,\nbody.board-open .top .board-session-deck{'
+        compactFullBoardCss.indexOf(
+          'body.board-open .top .board-rec-deck,body.board-open .top .full-board-tools,body.board-open .top .board-session-deck{'
         ) !== -1 &&
-        fullBoardCss.indexOf(
+        compactFullBoardCss.indexOf(
           'position:fixed;top:12px;right:12px;bottom:auto;left:12px;z-index:215;'
         ) !== -1 &&
-        fullBoardCss.indexOf('justify-content:space-between') !== -1 &&
-        fullBoardCss.indexOf('position:relative;z-index:1;flex:none;min-width:0;') !== -1 &&
-        fullBoardCss.indexOf('height:48px;padding:0 12px;') !== -1 &&
-        fullBoardCss.indexOf('border:1px solid var(--line);border-radius:14px;') !== -1 &&
-        fullBoardCss.indexOf('box-shadow:0 16px 38px -14px rgba(14,20,32,.5)') !== -1 &&
-        fullBoardCss.indexOf('body.board-open .top .board-rec-deck{order:1}') !== -1 &&
-        fullBoardCss.indexOf('body.board-open .top .full-board-tools{order:2;overflow:visible}') !==
-          -1 &&
-        fullBoardCss.indexOf('body.board-open .top .board-session-deck{order:3}') !== -1 &&
-        fullBoardCss.indexOf('body.board-open .top .rec{') !== -1 &&
-        fullBoardCss.indexOf(
+        compactFullBoardCss.indexOf('justify-content:space-between') !== -1 &&
+        compactFullBoardCss.indexOf('position:relative;z-index:1;flex:none;min-width:0;') !== -1 &&
+        compactFullBoardCss.indexOf('height:48px;padding:0 12px;') !== -1 &&
+        compactFullBoardCss.indexOf('border:1px solid var(--line);border-radius:14px;') !== -1 &&
+        /box-shadow:0 16px 38px -14px rgba\(14,20,32,0?\.5\)/.test(compactFullBoardCss) &&
+        compactFullBoardCss.indexOf('body.board-open .top .board-rec-deck{order:1}') !== -1 &&
+        compactFullBoardCss.indexOf(
+          'body.board-open .top .full-board-tools{order:2;overflow:visible}'
+        ) !== -1 &&
+        compactFullBoardCss.indexOf('body.board-open .top .board-session-deck{order:3}') !== -1 &&
+        compactFullBoardCss.indexOf('body.board-open .top .rec{') !== -1 &&
+        compactFullBoardCss.indexOf(
           'body.board-open .top .net-meter{width:24px;height:32px;border-right:0}'
         ) !== -1 &&
-        fullBoardCss.indexOf(
-          'body.board-open .top-r .full-board-tools button{\n  height:32px;min-width:32px;padding:4px;box-shadow:none'
+        compactFullBoardCss.indexOf(
+          'body.board-open .top-r .full-board-tools button{height:32px;min-width:32px;padding:4px;box-shadow:none'
         ) !== -1 &&
-        fullBoardCss.indexOf('body.board-open .top .brand') !== -1 &&
-        fullBoardCss.indexOf('body.board-open .call-pip') !== -1 &&
-        fullBoardCss.indexOf('body.board-open .engagement-bar') !== -1,
+        compactFullBoardCss.indexOf('body.board-open .top .brand') !== -1 &&
+        compactFullBoardCss.indexOf('body.board-open .call-pip') !== -1 &&
+        compactFullBoardCss.indexOf('body.board-open .engagement-bar') !== -1,
       'REC, whiteboard controls and session controls are three separate 48px floating decks'
     );
     ok(
       classroom.indexOf('class="board-warning-deck trainer-only" id="boardWarningDeck" hidden') !==
         -1 &&
-        fullBoardCss.indexOf('position:fixed;right:12px;bottom:12px;z-index:226;') !== -1 &&
-        fullBoardCss.indexOf('body.board-open .top .board-warning-deck[hidden]{display:none}') !==
-          -1 &&
-        fullBoardCss.indexOf('@keyframes boardWarnGlow') !== -1 &&
+        compactFullBoardCss.indexOf('position:fixed;right:12px;bottom:12px;z-index:226;') !== -1 &&
+        compactFullBoardCss.indexOf(
+          'body.board-open .top .board-warning-deck[hidden]{display:none}'
+        ) !== -1 &&
+        compactFullBoardCss.indexOf('@keyframes boardWarnGlow') !== -1 &&
         classroomApp.indexOf("var warningDeck = $('#boardWarningDeck')") !== -1 &&
         classroomApp.indexOf('if (warningDeck) warningDeck.hidden = false;') !== -1 &&
         classroomApp.indexOf('if (warningDeck) warningDeck.hidden = true;') !== -1,
@@ -630,35 +634,39 @@ async function main() {
       'share, close and end are grouped, clearly labelled desk controls'
     );
     ok(
-      fullBoardCss.indexOf('body.board-open .top #callJoinBtn') !== -1 &&
-        fullBoardCss.indexOf('body.board-open .top .invite') !== -1 &&
-        fullBoardCss.indexOf('body.board-open .top #endBtn') !== -1 &&
-        fullBoardCss.indexOf('body.board-open .top .board-top-rule{display:none !important}') !==
-          -1,
+      compactFullBoardCss.indexOf('body.board-open .top #callJoinBtn') !== -1 &&
+        compactFullBoardCss.indexOf('body.board-open .top .invite') !== -1 &&
+        compactFullBoardCss.indexOf('body.board-open .top #endBtn') !== -1 &&
+        compactFullBoardCss.indexOf(
+          'body.board-open .top .board-top-rule{display:none !important}'
+        ) !== -1,
       'call, session pack, end and dividers disappear from the full-screen board'
     );
     ok(
-      fullBoardCss.indexOf('.top .btn svg,\n.top .full-board-toggle svg{display:none}') !== -1 &&
-        fullBoardCss.indexOf('body.board-open .top .board-action-label') !== -1,
+      compactFullBoardCss.indexOf('.top .btn svg,.top .full-board-toggle svg{display:none}') !==
+        -1 && compactFullBoardCss.indexOf('body.board-open .top .board-action-label') !== -1,
       'the session desk keeps readable labels while the board uses compact labels'
     );
     ok(
-      fullBoardCss.indexOf(
-        '.full-board-tools button[aria-pressed="true"]{\n  background:var(--coral);color:var(--ink);border-color:var(--coral)'
+      compactFullBoardCss.indexOf(
+        ".full-board-tools button[aria-pressed='true']{background:var(--coral);color:var(--ink);border-color:var(--coral)"
       ) !== -1 &&
-        fullBoardCss.indexOf('color:var(--ink);font:500 11px/1 var(--mono)') !== -1 &&
-        fullBoardCss.indexOf(
+        compactFullBoardCss.indexOf('color:var(--ink);font:500 11px/1 var(--mono)') !== -1 &&
+        compactFullBoardCss.indexOf(
           'border-color:var(--coral);background:var(--coral-soft);color:var(--coral-deep)'
         ) !== -1 &&
-        fullBoardCss.indexOf('body.board-open .top #fullBoardFullscreen{color:var(--ink)}') !==
-          -1 &&
-        fullBoardCss.indexOf('body.board-open .top #peopleBtn .av{background:var(--ink)}') !== -1 &&
-        fullBoardCss.indexOf('--tool:') === -1,
+        compactFullBoardCss.indexOf(
+          'body.board-open .top #fullBoardFullscreen{color:var(--ink)}'
+        ) !== -1 &&
+        compactFullBoardCss.indexOf(
+          'body.board-open .top #peopleBtn .av{background:var(--ink)}'
+        ) !== -1 &&
+        compactFullBoardCss.indexOf('--tool:') === -1,
       'board icons follow the Paper & Ink theme with coral reserved for hover and active states'
     );
     ok(
-      fullBoardCss.indexOf('body.board-open .top .back') !== -1 &&
-        fullBoardCss.indexOf('body.board-open .top .full-board-toggle') !== -1,
+      compactFullBoardCss.indexOf('body.board-open .top .back') !== -1 &&
+        compactFullBoardCss.indexOf('body.board-open .top .full-board-toggle') !== -1,
       'the redundant back and board-toggle links are hidden on the board'
     );
     ok(
@@ -709,18 +717,18 @@ async function main() {
       'the marker is replaced by a highlighter and a laser pen that fades from the tail'
     );
     ok(
-      fullBoardCss.indexOf('body.board-open .top{') !== -1 &&
-        fullBoardCss.indexOf(
+      compactFullBoardCss.indexOf('body.board-open .top{') !== -1 &&
+        compactFullBoardCss.indexOf(
           'background:transparent;box-shadow:none;backdrop-filter:none;pointer-events:none'
         ) !== -1 &&
-        fullBoardCss.indexOf('body.board-open .top .board-rec-deck{') !== -1 &&
-        fullBoardCss.indexOf('body.board-open .top .full-board-tools{') !== -1 &&
-        fullBoardCss.indexOf('body.board-open .top .board-session-deck{') !== -1 &&
-        fullBoardCss.indexOf('dock-left') === -1 &&
-        fullBoardCss.indexOf('dock-right') === -1 &&
-        fullBoardCss.indexOf('dock-bottom') === -1 &&
-        fullBoardCss.indexOf('board-dock-left') === -1 &&
-        fullBoardCss.indexOf('bottom:76px;z-index:225') !== -1 &&
+        compactFullBoardCss.indexOf('body.board-open .top .board-rec-deck{') !== -1 &&
+        compactFullBoardCss.indexOf('body.board-open .top .full-board-tools{') !== -1 &&
+        compactFullBoardCss.indexOf('body.board-open .top .board-session-deck{') !== -1 &&
+        compactFullBoardCss.indexOf('dock-left') === -1 &&
+        compactFullBoardCss.indexOf('dock-right') === -1 &&
+        compactFullBoardCss.indexOf('dock-bottom') === -1 &&
+        compactFullBoardCss.indexOf('board-dock-left') === -1 &&
+        compactFullBoardCss.indexOf('bottom:76px;z-index:225') !== -1 &&
         fullBoardJs.indexOf('function setDockEdge') === -1 &&
         fullBoardJs.indexOf('function mountPalette') !== -1 &&
         fullBoardJs.indexOf('topRow.insertBefore(toolPalette, sessionDeck || shareBtn || null)') !==
@@ -747,9 +755,10 @@ async function main() {
         classroom.indexOf('data-board-weight="bold"') !== -1 &&
         classroom.indexOf('M4 14C7 7 10 19 13 12S19 7 20 11') !== -1 &&
         classroom.indexOf('stroke-width="4.4"') !== -1 &&
-        fullBoardCss.indexOf('display:flex;flex-direction:row;align-items:center;gap:12px;') !==
-          -1 &&
-        fullBoardCss.indexOf('.ink-widths{\n  display:flex;flex-wrap:nowrap;gap:4px;') !== -1 &&
+        compactFullBoardCss.indexOf(
+          'display:flex;flex-direction:row;align-items:center;gap:12px;'
+        ) !== -1 &&
+        compactFullBoardCss.indexOf('.ink-widths{display:flex;flex-wrap:nowrap;gap:4px;') !== -1 &&
         classroom.indexOf('data-ink-toggle="pen"') !== -1 &&
         classroom.indexOf('data-ink-toggle="highlighter"') !== -1 &&
         fullBoardJs.indexOf('function openInkPanel') !== -1 &&
@@ -766,7 +775,7 @@ async function main() {
       classroom.indexOf('data-board-tool="select"') !== -1 &&
         classroom.indexOf('data-board-tool="hand"') !== -1 &&
         classroom.indexOf('id="fullBoardDelete"') === -1 &&
-        fullBoardCss.indexOf('.full-board.tool-hand') !== -1,
+        compactFullBoardCss.indexOf('.full-board.tool-hand') !== -1,
       'the board has a select tool and a hand pan tool, with no delete icon'
     );
     ok(
@@ -784,10 +793,10 @@ async function main() {
       'the hand tool pans the edge-to-edge board by dragging'
     );
     ok(
-      fullBoardCss.indexOf('body.board-open.view-student .top') !== -1 &&
-        fullBoardCss.indexOf('body.board-open.view-student .call-pip') !== -1 &&
-        fullBoardCss.indexOf('body.board-open.view-student .full-board-tools') !== -1 &&
-        fullBoardCss.indexOf('body.board-open.view-student .engagement-bar') !== -1,
+      compactFullBoardCss.indexOf('body.board-open.view-student .top') !== -1 &&
+        compactFullBoardCss.indexOf('body.board-open.view-student .call-pip') !== -1 &&
+        compactFullBoardCss.indexOf('body.board-open.view-student .full-board-tools') !== -1 &&
+        compactFullBoardCss.indexOf('body.board-open.view-student .engagement-bar') !== -1,
       'the student board hides the header, camera deck, tool dock and reactions'
     );
     ok(
@@ -795,12 +804,12 @@ async function main() {
         fullBoardJs.indexOf("key === '='") !== -1 &&
         fullBoardJs.indexOf("key === '-'") !== -1 &&
         fullBoardJs.indexOf("key === '0'") !== -1 &&
-        fullBoardJs.indexOf("overlay.addEventListener('wheel'") !== -1 &&
-        fullBoardJs.indexOf("overlay.addEventListener('gesturestart'") !== -1 &&
+        /overlay\.addEventListener\(\s*'wheel'/.test(fullBoardJs) &&
+        /overlay\.addEventListener\(\s*'gesturestart'/.test(fullBoardJs) &&
         classroom.indexOf('id="fullBoardZoomIn"') !== -1 &&
         classroom.indexOf('id="fullBoardZoomOut"') !== -1 &&
         classroom.indexOf('id="fullBoardZoomReset"') !== -1 &&
-        fullBoardCss.indexOf('transform-origin:center center') !== -1,
+        compactFullBoardCss.indexOf('transform-origin:center center') !== -1,
       'board zoom icons, shortcuts and Ctrl+scroll scale only the whiteboard canvas'
     );
     ok(
@@ -838,9 +847,9 @@ async function main() {
       'the tool palette is fixed inside the top deck instead of floating or dragging'
     );
     ok(
-      fullBoardCss.indexOf('body.board-open #fullBoardShare.is-sharing') !== -1 &&
-        fullBoardCss.indexOf('background:#15803D') !== -1 &&
-        fullBoardCss.indexOf('background:#DC2626') !== -1,
+      compactFullBoardCss.indexOf('body.board-open #fullBoardShare.is-sharing') !== -1 &&
+        compactFullBoardCss.indexOf('background:#15803d') !== -1 &&
+        compactFullBoardCss.indexOf('background:#dc2626') !== -1,
       'the Share control is red while private and green while sharing'
     );
     var topRStart = classroom.indexOf('class="top-r"');
@@ -908,7 +917,9 @@ async function main() {
     );
     const boardMarks = classroom.match(/class="mathify-board-mark"/g) || [];
     const footMarks = classroom.match(/class="mathify-board-footmark"/g) || [];
-    const footBlock = fullBoardCss.slice(fullBoardCss.indexOf('.mathify-board-footmark{'));
+    const footBlock = compactFullBoardCss.slice(
+      compactFullBoardCss.indexOf('.mathify-board-footmark{')
+    );
     const footStyle = footBlock.slice(0, footBlock.indexOf('}'));
     /* The quiz scratchpad overlays were removed, so only the lesson board and
        the full whiteboard surface carry the paired brand marks now. */
@@ -916,13 +927,13 @@ async function main() {
       boardMarks.length === 2 &&
         footMarks.length === 2 &&
         classroom.indexOf('>Mathify<i>.</i><') !== -1 &&
-        fullBoardCss.indexOf('.mathify-board-mark{') !== -1 &&
+        compactFullBoardCss.indexOf('.mathify-board-mark{') !== -1 &&
         footStyle.indexOf('font:700 20px/1 var(--sans)') !== -1 &&
-        footStyle.indexOf('color:var(--ink);opacity:.9') !== -1 &&
-        fullBoardCss.indexOf(
+        footStyle.indexOf('color:var(--ink);opacity:0.9') !== -1 &&
+        compactFullBoardCss.indexOf(
           '.mathify-board-footmark i{font-style:normal;font-weight:700;color:var(--coral-deep)}'
         ) !== -1 &&
-        fullBoardCss.indexOf('pointer-events:none;user-select:none') !== -1,
+        compactFullBoardCss.indexOf('pointer-events:none;user-select:none') !== -1,
       'every board surface carries a light diagonal mark and the original dark bold bottom signature'
     );
     ok(
@@ -993,10 +1004,16 @@ async function main() {
     );
     var boardStart = classroom.indexOf('<section class="full-board"');
     var boardMarkup = classroom.slice(boardStart, classroom.indexOf('</section>', boardStart));
-    var markStart = fullBoardCss.indexOf('.mathify-board-mark{');
-    var markStyle = fullBoardCss.slice(markStart, fullBoardCss.indexOf('}', markStart));
-    var footStart = fullBoardCss.indexOf('.mathify-board-footmark{');
-    var footStyleAt = fullBoardCss.slice(footStart, fullBoardCss.indexOf('}', footStart));
+    var markStart = compactFullBoardCss.indexOf('.mathify-board-mark{');
+    var markStyle = compactFullBoardCss.slice(
+      markStart,
+      compactFullBoardCss.indexOf('}', markStart)
+    );
+    var footStart = compactFullBoardCss.indexOf('.mathify-board-footmark{');
+    var footStyleAt = compactFullBoardCss.slice(
+      footStart,
+      compactFullBoardCss.indexOf('}', footStart)
+    );
     var shiftStart = fullBoardJs.indexOf('function shiftItemsUp(delta)');
     var shiftFn = fullBoardJs.slice(shiftStart, fullBoardJs.indexOf('\n  }', shiftStart));
     ok(

@@ -226,7 +226,9 @@ async function main() {
   );
   const adapter = fs.readFileSync(path.join(__dirname, '..', 'db', 'supabase.js'), 'utf8');
   check(
-    adapter.indexOf("roomName: (input.rtc && input.rtc.roomName) || ('mathify-' + row.id)") !== -1,
+    /roomName:\s*\(input\.rtc && input\.rtc\.roomName\)\s*\|\|\s*\(?'mathify-'\s*\+\s*row\.id\)?/.test(
+      adapter
+    ),
     'live-created sessions get a unique server-owned LiveKit room'
   );
   const livekitService = fs.readFileSync(
@@ -272,7 +274,7 @@ async function main() {
     'WhatsApp dedupe is an atomic live claim'
   );
   check(
-    adapter.indexOf("insertRecordOnce('reminder_claim'") !== -1 &&
+    /\binsertRecordOnce\(\s*['"]reminder_claim['"]/.test(adapter) &&
       adapter.indexOf('function releaseReminderClaim') !== -1,
     'cron reminders use atomic, releasable live claims'
   );
