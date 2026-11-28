@@ -15,6 +15,7 @@ const config = require('./config');
 const db = require('./db');
 const policy = require('./config/policy.json');
 const payoutService = require('./services/payoutService');
+const continuityRewardService = require('./services/continuityRewardService');
 const attendancePolicy = require('./services/attendancePolicy');
 const masteryGating = require('./services/masteryGating');
 
@@ -29,43 +30,58 @@ const RESCHEDULE_STATUSES = ['cancelled', 'canceled', 'leave', 'no-show', 'nosho
 const tools = [
   {
     name: 'get_trainer_payout',
-    description: 'Read one trainer’s payout and session data for a month. Never pays; may draft a pay proposal for founder approval.',
+    description:
+      'Read one trainer’s payout and session data for a month. Never pays; may draft a pay proposal for founder approval.',
     inputSchema: {
       type: 'object',
       properties: {
         trainer_email: { type: 'string', description: 'Trainer account email.' },
-        month: { type: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])$', description: 'Optional YYYY-MM; defaults to the current month.' },
-        period: { type: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])$', description: 'Alias for month.' }
+        month: {
+          type: 'string',
+          pattern: '^\\d{4}-(0[1-9]|1[0-2])$',
+          description: 'Optional YYYY-MM; defaults to the current month.',
+        },
+        period: {
+          type: 'string',
+          pattern: '^\\d{4}-(0[1-9]|1[0-2])$',
+          description: 'Alias for month.',
+        },
       },
       required: ['trainer_email'],
-      additionalProperties: false
-    }
+      additionalProperties: false,
+    },
   },
   {
     name: 'get_student_mastery',
-    description: 'Read one student’s mastery, gating and practice progress. Never allots a trainer; may draft an allotment/reteach proposal.',
+    description:
+      'Read one student’s mastery, gating and practice progress. Never allots a trainer; may draft an allotment/reteach proposal.',
     inputSchema: {
       type: 'object',
       properties: {
-        student_email: { type: 'string', description: 'Student account email.' }
+        student_email: { type: 'string', description: 'Student account email.' },
       },
       required: ['student_email'],
-      additionalProperties: false
-    }
+      additionalProperties: false,
+    },
   },
   {
     name: 'get_trainer_attendance',
-    description: 'Read one trainer’s attendance register for a month. Never edits attendance; may draft a reschedule proposal.',
+    description:
+      'Read one trainer’s attendance register for a month. Never edits attendance; may draft a reschedule proposal.',
     inputSchema: {
       type: 'object',
       properties: {
         trainer_email: { type: 'string', description: 'Trainer account email.' },
-        month: { type: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])$', description: 'Required YYYY-MM.' }
+        month: {
+          type: 'string',
+          pattern: '^\\d{4}-(0[1-9]|1[0-2])$',
+          description: 'Required YYYY-MM.',
+        },
       },
       required: ['trainer_email', 'month'],
-      additionalProperties: false
-    }
-  }
+      additionalProperties: false,
+    },
+  },
 ];
 
 const rpcResult = core.rpcResult;
@@ -82,7 +98,8 @@ function array(value) {
 }
 
 function sessionDate(session) {
-  const raw = session && (session.startedAt || session.startsAt || session.scheduledAt || session.date);
+  const raw =
+    session && (session.startedAt || session.startsAt || session.scheduledAt || session.date);
   const date = raw ? new Date(raw) : null;
   return date && !Number.isNaN(date.getTime()) ? date : null;
 }
@@ -106,7 +123,9 @@ function normalizePeriod(value, label) {
 }
 
 function emailOf(value, label) {
-  const email = String(value || '').trim().toLowerCase();
+  const email = String(value || '')
+    .trim()
+    .toLowerCase();
   if (!email) throw toolError('INVALID_EMAIL', label + ' email is required.');
   return email;
 }
@@ -115,7 +134,10 @@ async function readUser(store, value, expectedRole, label) {
   const email = emailOf(value, label);
   const user = await store.findUserByEmail(email);
   if (!user || user.role !== expectedRole) {
-    throw toolError(label.toUpperCase() + '_NOT_FOUND', 'No ' + label.toLowerCase() + ' account found for that email.');
+    throw toolError(
+      label.toUpperCase() + '_NOT_FOUND',
+      'No ' + label.toLowerCase() + ' account found for that email.'
+    );
   }
   return user;
 }
@@ -129,16 +151,15 @@ function proposalBase(type, summary, intent, note) {
     requiresFounderApproval: true,
     summary: summary,
     intent: intent,
-    note: note || 'Draft only. Requires founder approval before any action.'
+    note: note || 'Draft only. Requires founder approval before any action.',
   };
 }
 
 function createServer(options) {
   const settings = options || {};
-  const token = settings.token !== undefined
-    ? String(settings.token || '').trim()
-    : founderToken();
-  const authorized = settings.authorized === undefined ? Boolean(token) : Boolean(settings.authorized);
+  const token = settings.token !== undefined ? String(settings.token || '').trim() : founderToken();
+  const authorized =
+    settings.authorized === undefined ? Boolean(token) : Boolean(settings.authorized);
   const store = settings.db || db;
   const activePolicy = settings.policy || policy;
   const dataSource = settings.databaseMode || config.databaseMode || 'mock';
@@ -146,7 +167,9 @@ function createServer(options) {
 
   function currentPeriod() {
     const date = new Date(asOf);
-    return Number.isNaN(date.getTime()) ? new Date().toISOString().slice(0, 7) : date.toISOString().slice(0, 7);
+    return Number.isNaN(date.getTime())
+      ? new Date().toISOString().slice(0, 7)
+      : date.toISOString().slice(0, 7);
   }
 
   async function getTrainerPayout(input) {
@@ -159,20 +182,16 @@ function createServer(options) {
     });
     const trainers = array(await store.listUsers());
     const attendance = array(await store.listAttendance());
+    const continuityRewards = await continuityRewardService.listRewardsForUser(trainer, period);
 
-    const payout = payoutService.buildPayout(
-      trainer,
-      sessions,
-      period,
-      activePolicy,
-      {
-        trainers: trainers,
-        allSessions: allSessions,
-        attendance: attendance,
-        provenance: dataSource,
-        asOf: asOf
-      }
-    );
+    const payout = payoutService.buildPayout(trainer, sessions, period, activePolicy, {
+      trainers: trainers,
+      allSessions: allSessions,
+      attendance: attendance,
+      continuityRewards: continuityRewards,
+      provenance: dataSource,
+      asOf: asOf,
+    });
 
     const timingById = {};
     array(payout.sessionTiming && payout.sessionTiming.sessions).forEach(function (row) {
@@ -193,10 +212,10 @@ function createServer(options) {
           date: dateKey(session),
           status: session.status || null,
           studentId: session.studentId || null,
-          payoutTiming: timingById[session.id] || null
+          payoutTiming: timingById[session.id] || null,
         };
       }),
-      note: 'Read-only payout snapshot. No payment, ledger entry or payment link was created.'
+      note: 'Read-only payout snapshot. No payment, ledger entry or payment link was created.',
     };
 
     const amount = Number(payout.amount && payout.amount.value) || 0;
@@ -206,7 +225,15 @@ function createServer(options) {
       payload.proposal = proposalBase(
         'pay',
         amount > 0
-          ? 'Draft payout of ' + currency + ' ' + amount + ' for ' + trainer.name + ' for ' + period + '.'
+          ? 'Draft payout of ' +
+              currency +
+              ' ' +
+              amount +
+              ' for ' +
+              trainer.name +
+              ' for ' +
+              period +
+              '.'
           : 'Draft payroll review for ' + trainer.name + ' for ' + period + '.',
         {
           trainerId: trainer.id,
@@ -214,7 +241,9 @@ function createServer(options) {
           amount: amount,
           currency: currency,
           sessionCount: payout.sessionCount,
-          reviewReasons: violations.map(function (row) { return row.kind; })
+          reviewReasons: violations.map(function (row) {
+            return row.kind;
+          }),
         },
         'Draft only. No payout was executed and no payment link was created.'
       );
@@ -234,7 +263,9 @@ function createServer(options) {
     });
     const users = array(await store.listUsers());
     const trainers = users.filter(function (user) {
-      return user.role === 'trainer' && String(user.status || 'active').toLowerCase() !== 'suspended';
+      return (
+        user.role === 'trainer' && String(user.status || 'active').toLowerCase() !== 'suspended'
+      );
     });
 
     const numericMastery = Number(student.mastery);
@@ -255,7 +286,7 @@ function createServer(options) {
         name: student.name,
         email: student.email,
         grade: student.grade === undefined ? null : student.grade,
-        batch: student.batch || null
+        batch: student.batch || null,
       },
       mastery: {
         overall: mastery,
@@ -265,8 +296,8 @@ function createServer(options) {
           rule: gating.rule,
           threshold: gating.threshold,
           requiredScore: gating.requiredScore,
-          reteachRequired: gating.reteachRequired
-        }
+          reteachRequired: gating.reteachRequired,
+        },
       },
       progress: {
         sessions: sessions.map(function (session) {
@@ -274,11 +305,12 @@ function createServer(options) {
             id: session.id,
             date: dateKey(session),
             status: session.status || null,
-            topic: session.title || session.topicId || null
+            topic: session.title || session.topicId || null,
           };
         }),
         completedSessionCount: completed,
-        sessionsRemaining: student.sessionsRemaining === undefined ? null : Number(student.sessionsRemaining) || 0,
+        sessionsRemaining:
+          student.sessionsRemaining === undefined ? null : Number(student.sessionsRemaining) || 0,
         practiceBatches: batches.map(function (batch) {
           return {
             id: batch.id,
@@ -286,11 +318,11 @@ function createServer(options) {
             iteration: batch.iteration === undefined ? null : batch.iteration,
             offeredCount: array(batch.questions).length,
             answeredCount: array(batch.attempts).length,
-            topicTotal: batch.topicTotal === undefined ? null : batch.topicTotal
+            topicTotal: batch.topicTotal === undefined ? null : batch.topicTotal,
           };
-        })
+        }),
       },
-      note: 'Read-only mastery snapshot. No batch was allotted and no trainer calendar was changed.'
+      note: 'Read-only mastery snapshot. No batch was allotted and no trainer calendar was changed.',
     };
 
     if (gating.reteachRequired && trainers.length) {
@@ -302,8 +334,10 @@ function createServer(options) {
           topic: topic,
           mastery: mastery,
           reason: gating.rule,
-          suggestedTrainerIds: trainers.slice(0, 3).map(function (trainer) { return trainer.id; }),
-          reviewFields: ['trainerId', 'slots']
+          suggestedTrainerIds: trainers.slice(0, 3).map(function (trainer) {
+            return trainer.id;
+          }),
+          reviewFields: ['trainerId', 'slots'],
         },
         'Draft only. No batch was allotted, no trainer was assigned and no calendar entry was created.'
       );
@@ -340,9 +374,13 @@ function createServer(options) {
         studentId: session.studentId || null,
         sessionStatus: session.status || null,
         attendanceStatus: row ? row.status || null : null,
-        effectiveStatus: attendancePolicy.effectiveStudentStatus(session, row ? row.status : null, activePolicy),
+        effectiveStatus: attendancePolicy.effectiveStudentStatus(
+          session,
+          row ? row.status : null,
+          activePolicy
+        ),
         markedAt: row ? row.markedAt || null : null,
-        source: row ? 'attendance_records' : 'session_policy'
+        source: row ? 'attendance_records' : 'session_policy',
       };
     });
 
@@ -353,7 +391,7 @@ function createServer(options) {
       late: 0,
       leave: 0,
       unattended: 0,
-      unmarked: 0
+      unmarked: 0,
     };
     register.forEach(function (row) {
       const status = String(row.effectiveStatus || '').toLowerCase();
@@ -366,8 +404,11 @@ function createServer(options) {
       const belongs = request.trainerId === trainer.id || request.requestedBy === trainer.id;
       const raw = request.createdAt || request.startAt || request.scheduledAt || request.date;
       const origin = raw ? new Date(raw) : null;
-      return belongs && (request.month === month ||
-        (origin && !Number.isNaN(origin.getTime()) && origin.toISOString().slice(0, 7) === month));
+      return (
+        belongs &&
+        (request.month === month ||
+          (origin && !Number.isNaN(origin.getTime()) && origin.toISOString().slice(0, 7) === month))
+      );
     });
 
     const payload = {
@@ -380,25 +421,34 @@ function createServer(options) {
       register: register,
       summary: summary,
       leaveRequests: clone(monthLeaveRequests),
-      note: 'Read-only attendance snapshot. No attendance record, leave or session was changed.'
+      note: 'Read-only attendance snapshot. No attendance record, leave or session was changed.',
     };
 
-    const rescheduleCandidates = register.filter(function (row) {
-      const status = String(row.sessionStatus || '').toLowerCase().replace(/[_\s]+/g, '-');
-      if (RESCHEDULE_STATUSES.indexOf(status) !== -1) return true;
-      return !row.attendanceStatus && CLOSED_SESSION_STATUSES.indexOf(status) !== -1;
-    }).map(function (row) { return row.sessionId; });
+    const rescheduleCandidates = register
+      .filter(function (row) {
+        const status = String(row.sessionStatus || '')
+          .toLowerCase()
+          .replace(/[_\s]+/g, '-');
+        if (RESCHEDULE_STATUSES.indexOf(status) !== -1) return true;
+        return !row.attendanceStatus && CLOSED_SESSION_STATUSES.indexOf(status) !== -1;
+      })
+      .map(function (row) {
+        return row.sessionId;
+      });
 
     if (rescheduleCandidates.length) {
       payload.proposal = proposalBase(
         'reschedule',
-        'Draft founder-reviewed reschedule review for ' + rescheduleCandidates.length +
-          ' session(s) in ' + month + '.',
+        'Draft founder-reviewed reschedule review for ' +
+          rescheduleCandidates.length +
+          ' session(s) in ' +
+          month +
+          '.',
         {
           trainerId: trainer.id,
           month: month,
           sessionIds: rescheduleCandidates,
-          reviewFields: ['studentId', 'newStartsAt']
+          reviewFields: ['studentId', 'newStartsAt'],
         },
         'Draft only. No session was moved, cancelled or re-booked.'
       );
@@ -410,7 +460,7 @@ function createServer(options) {
   const handlers = {
     get_trainer_payout: getTrainerPayout,
     get_student_mastery: getStudentMastery,
-    get_trainer_attendance: getTrainerAttendance
+    get_trainer_attendance: getTrainerAttendance,
   };
 
   return core.createServer({
@@ -420,22 +470,27 @@ function createServer(options) {
     handlers: handlers,
     name: SERVER_NAME,
     version: SERVER_VERSION,
-    instructions: 'Founder read/dry-run tools only. Proposals require approval and are never executed.',
+    instructions:
+      'Founder read/dry-run tools only. Proposals require approval and are never executed.',
     authCode: 'FOUNDER_TOKEN_REQUIRED',
     authMessage: 'Founder authorization token is required.',
-    profile: 'founder'
+    profile: 'founder',
   });
 }
 
 /* Startup fails closed. A missing founder token never reaches tool discovery
  * or tool execution. */
 function start() {
-  return core.start(SERVER_NAME, [
-    { env: 'MCP_FOUNDER_TOKEN', profile: 'founder' },
-    { env: 'MCP_FOUNDER_AUTH_TOKEN', profile: 'founder' }
-  ], function (options) {
-    return createServer({ token: options.token, authorized: options.authorized });
-  });
+  return core.start(
+    SERVER_NAME,
+    [
+      { env: 'MCP_FOUNDER_TOKEN', profile: 'founder' },
+      { env: 'MCP_FOUNDER_AUTH_TOKEN', profile: 'founder' },
+    ],
+    function (options) {
+      return createServer({ token: options.token, authorized: options.authorized });
+    }
+  );
 }
 
 const defaultServer = createServer();
@@ -447,7 +502,7 @@ module.exports = {
   createServer: createServer,
   start: start,
   rpcError: rpcError,
-  rpcResult: rpcResult
+  rpcResult: rpcResult,
 };
 
 if (require.main === module) start();

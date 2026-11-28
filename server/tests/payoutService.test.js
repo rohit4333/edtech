@@ -26,8 +26,8 @@ const sessions = [
     scheduledAt: '2026-11-20T10:00:00.000Z',
     cancelledAt: '2026-11-19T12:00:00.000Z',
     cancelledBy: 'trainer',
-    status: 'cancelled'
-  }
+    status: 'cancelled',
+  },
 ];
 
 const fines = payout.cancellationFines(sessions, 350, policy.payout.fineRules);
@@ -36,22 +36,26 @@ assert.strictEqual(fines[0].amount, 350);
 assert.strictEqual(fines[0].late, true);
 assert.strictEqual(payout.cancellationFines(sessions, 300, policy.payout.fineRules)[0].amount, 300);
 
-const onTime = [{
-  id: 'c2',
-  scheduledAt: '2026-11-28T10:00:00.000Z',
-  cancelledAt: '2026-11-25T10:00:00.000Z',
-  cancelledBy: 'trainer',
-  status: 'cancelled'
-}];
+const onTime = [
+  {
+    id: 'c2',
+    scheduledAt: '2026-11-28T10:00:00.000Z',
+    cancelledAt: '2026-11-25T10:00:00.000Z',
+    cancelledBy: 'trainer',
+    status: 'cancelled',
+  },
+];
 assert.strictEqual(payout.cancellationFines(onTime, 350, policy.payout.fineRules).length, 0);
 
 const attendance = [
   { sessionId: 's1', trainerId: 't1', status: 'present' },
-  { sessionId: 's2', trainerId: 't1', status: 'present' }
+  { sessionId: 's2', trainerId: 't1', status: 'present' },
 ];
 const bonus = payout.attendanceBonusFor(
   { id: 't1', attendanceBonusStreak: 0 },
-  sessions.filter(function (row) { return row.trainerId === 't1'; }),
+  sessions.filter(function (row) {
+    return row.trainerId === 't1';
+  }),
   attendance,
   policy.payout.bonusRules
 );
@@ -64,11 +68,15 @@ const mutualLeaveSession = {
   scheduledAt: '2026-11-30T10:00:00.000Z',
   cancelledAt: '2026-11-27T10:00:00.000Z',
   cancelledBy: 'trainer',
-  status: 'cancelled'
+  status: 'cancelled',
 };
 const leaveBonus = payout.attendanceBonusFor(
   { id: 't1', attendanceBonusStreak: 0 },
-  sessions.filter(function (row) { return row.trainerId === 't1'; }).concat([mutualLeaveSession]),
+  sessions
+    .filter(function (row) {
+      return row.trainerId === 't1';
+    })
+    .concat([mutualLeaveSession]),
   attendance,
   policy.payout.bonusRules,
   policy
@@ -80,13 +88,18 @@ const ranking = payout.mvtRanking(
   [
     { id: 't1', name: 'A', role: 'trainer' },
     { id: 't2', name: 'B', role: 'trainer' },
-    { id: 't3', name: 'C', role: 'trainer' }
+    { id: 't3', name: 'C', role: 'trainer' },
   ],
   sessions,
   '2026-11',
   policy.payout.mvtAwards
 );
-assert.deepStrictEqual(ranking.map(function (row) { return row.award; }), [3000, 2000, 1000]);
+assert.deepStrictEqual(
+  ranking.map(function (row) {
+    return row.award;
+  }),
+  [3000, 2000, 1000]
+);
 
 const result = payout.buildPayout(
   {
@@ -94,20 +107,22 @@ const result = payout.buildPayout(
     name: 'A',
     role: 'trainer',
     payPerSession: 350,
-    attendanceBonusStreak: 0
+    attendanceBonusStreak: 0,
   },
-  sessions.filter(function (row) { return row.trainerId === 't1'; }),
+  sessions.filter(function (row) {
+    return row.trainerId === 't1';
+  }),
   '2026-11',
   policy,
   {
     trainers: [
       { id: 't1', name: 'A', role: 'trainer' },
       { id: 't2', name: 'B', role: 'trainer' },
-      { id: 't3', name: 'C', role: 'trainer' }
+      { id: 't3', name: 'C', role: 'trainer' },
     ],
     allSessions: sessions,
     attendance: attendance,
-    provenance: 'test'
+    provenance: 'test',
   }
 );
 
@@ -118,6 +133,22 @@ assert.strictEqual(result.amount.breakdown.mvtAward, 2000);
 assert.strictEqual(result.amount.breakdown.fines, 350);
 assert.strictEqual(result.amount.value, 6350);
 assert.strictEqual(result.amount.source, 'calculated');
+assert.strictEqual(result.amount.breakdown.continuityRewards, 0);
+assert.deepStrictEqual(Object.keys(result.continuityRewards).sort(), [
+  'amountPerReward',
+  'count',
+  'currency',
+  'entries',
+  'intervalSessions',
+  'source',
+  'value',
+]);
+assert.strictEqual(result.continuityRewards.currency, 'INR');
+assert.strictEqual(result.continuityRewards.value, 0);
+assert.strictEqual(result.continuityRewards.count, 0);
+['up', 'down', 'net', 'index', 'reward', 'fine'].forEach(function (key) {
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(result.dailySeries.points[0], key), true);
+});
 assert.strictEqual(result.dailySeries.isIllustrative, false);
 assert.strictEqual(result.dailySeries.source, 'session_records');
 assert.strictEqual(result.knownRules.applied, true);
@@ -132,7 +163,7 @@ const noShowResult = payout.buildPayout(
     trainers: [{ id: 't4', name: 'D', role: 'trainer' }],
     allSessions: [noShowSession],
     attendance: [],
-    provenance: 'test'
+    provenance: 'test',
   }
 );
 assert.strictEqual(payout.isNoShow(noShowSession), true);
@@ -141,10 +172,9 @@ assert.strictEqual(noShowResult.noShows.count, 1);
 assert.strictEqual(noShowResult.amount.value, 2000);
 
 /* Automated presence gate: an ended session with under 15 trainer minutes is unpaid. */
-const presenceBlocked = Object.assign(
-  session('p1', 't5', '2026-11-11T10:00:00.000Z', 'ended'),
-  { presence: { payoutEligible: false } }
-);
+const presenceBlocked = Object.assign(session('p1', 't5', '2026-11-11T10:00:00.000Z', 'ended'), {
+  presence: { payoutEligible: false },
+});
 const presenceResult = payout.buildPayout(
   { id: 't5', name: 'E', role: 'trainer', payPerSession: 350, attendanceBonusStreak: 0 },
   [presenceBlocked],
@@ -154,7 +184,7 @@ const presenceResult = payout.buildPayout(
     trainers: [{ id: 't5', name: 'E', role: 'trainer' }],
     allSessions: [presenceBlocked],
     attendance: [],
-    provenance: 'test'
+    provenance: 'test',
   }
 );
 assert.strictEqual(presenceResult.sessionCount, 0);
@@ -171,7 +201,7 @@ const slotPayResult = payout.buildPayout(
     allSessions: [],
     attendance: [],
     slotPay: 315,
-    provenance: 'test'
+    provenance: 'test',
   }
 );
 assert.strictEqual(slotPayResult.amount.breakdown.slotPay, 315);
@@ -192,8 +222,8 @@ const timedSessions = [
       trainerJoinedAt: '2026-11-14T10:07:00.000Z',
       trainerActiveSecondsInWindow: 16 * 60,
       trainerCountedSeconds: 16 * 60,
-      payoutEligible: true
-    }
+      payoutEligible: true,
+    },
   },
   {
     id: 'stretch_full',
@@ -209,9 +239,9 @@ const timedSessions = [
       studentActiveSecondsInWindow: 35 * 60,
       trainerActiveSecondsInWindow: 55 * 60,
       trainerCountedSeconds: 55 * 60,
-      payoutEligible: true
-    }
-  }
+      payoutEligible: true,
+    },
+  },
 ];
 const timedResult = payout.buildPayout(
   { id: 't7', name: 'G', role: 'trainer', payPerSession: 350, attendanceBonusStreak: 0 },
@@ -233,7 +263,7 @@ assert.strictEqual(noChildLateRow.fine, 0);
 /* The same 55 minutes do not pay the stretch once the child has left. */
 const childLeftSession = Object.assign({}, timedSessions[1], {
   id: 'stretch_child_left',
-  presence: Object.assign({}, timedSessions[1].presence, { studentStillPresent: false })
+  presence: Object.assign({}, timedSessions[1].presence, { studentStillPresent: false }),
 });
 const childLeftResult = payout.buildPayout(
   { id: 't7', name: 'G', role: 'trainer', payPerSession: 350, attendanceBonusStreak: 0 },
@@ -250,22 +280,19 @@ assert.strictEqual(childLeftResult.sessionTiming.sessions[0].stretchPay, 0);
    charge exactly one student-gate fine. A 7-minute late join must not add a
    second late-join fine on top of it. */
 const gateUnmetStart = '2026-11-16T10:00:00.000Z';
-const gateUnmetSession = Object.assign(
-  session('gate_unmet', 't7', gateUnmetStart, 'ended'),
-  {
-    scheduledAt: gateUnmetStart,
-    presence: {
-      trainerJoinedAt: '2026-11-16T10:07:00.000Z',
-      trainerActiveSecondsInWindow: 55 * 60,
-      trainerCountedSeconds: 55 * 60,
-      studentJoinedAt: gateUnmetStart,
-      studentCountedSeconds: 34 * 60,
-      studentActiveSecondsInWindow: 34 * 60,
-      studentStillPresent: true,
-      payoutEligible: false
-    }
-  }
-);
+const gateUnmetSession = Object.assign(session('gate_unmet', 't7', gateUnmetStart, 'ended'), {
+  scheduledAt: gateUnmetStart,
+  presence: {
+    trainerJoinedAt: '2026-11-16T10:07:00.000Z',
+    trainerActiveSecondsInWindow: 55 * 60,
+    trainerCountedSeconds: 55 * 60,
+    studentJoinedAt: gateUnmetStart,
+    studentCountedSeconds: 34 * 60,
+    studentActiveSecondsInWindow: 34 * 60,
+    studentStillPresent: true,
+    payoutEligible: false,
+  },
+});
 const gateUnmetTiming = sessionTiming.evaluatePayoutTiming(gateUnmetSession);
 assert.strictEqual(gateUnmetTiming.factor, 0);
 assert.ok(gateUnmetTiming.fine >= 1);
@@ -280,12 +307,18 @@ assert.strictEqual(gateUnmetResult.amount.breakdown.basePay, 0);
 assert.strictEqual(gateUnmetResult.amount.breakdown.stretchPay, 0);
 assert.strictEqual(gateUnmetResult.amount.breakdown.fines, 350);
 assert.strictEqual(gateUnmetResult.amount.value, 2000);
-assert.strictEqual(gateUnmetResult.fines.entries.filter(function (entry) {
-  return entry.basis === 'student_pay_gate_one_session_pay';
-}).length, 1);
-assert.strictEqual(gateUnmetResult.fines.entries.some(function (entry) {
-  return entry.basis === 'late_join_one_session_pay';
-}), false);
+assert.strictEqual(
+  gateUnmetResult.fines.entries.filter(function (entry) {
+    return entry.basis === 'student_pay_gate_one_session_pay';
+  }).length,
+  1
+);
+assert.strictEqual(
+  gateUnmetResult.fines.entries.some(function (entry) {
+    return entry.basis === 'late_join_one_session_pay';
+  }),
+  false
+);
 
 /* The same session pays in full, including the stretch, once the child has 35
    counted minutes; leaving then blocks only the stretch, not the base pay. */
@@ -295,8 +328,8 @@ const gateMetSession = Object.assign({}, gateUnmetSession, {
     trainerJoinedAt: gateUnmetStart,
     studentCountedSeconds: 35 * 60,
     studentActiveSecondsInWindow: 35 * 60,
-    payoutEligible: true
-  })
+    payoutEligible: true,
+  }),
 });
 const gateMetResult = payout.buildPayout(
   { id: 't7', name: 'G', role: 'trainer', payPerSession: 350, attendanceBonusStreak: 0 },
@@ -312,7 +345,7 @@ assert.strictEqual(gateMetResult.fines.entries.length, 0);
 
 const gateMetLeftSession = Object.assign({}, gateMetSession, {
   id: 'gate_met_left',
-  presence: Object.assign({}, gateMetSession.presence, { studentStillPresent: false })
+  presence: Object.assign({}, gateMetSession.presence, { studentStillPresent: false }),
 });
 const gateMetLeftResult = payout.buildPayout(
   { id: 't7', name: 'G', role: 'trainer', payPerSession: 350, attendanceBonusStreak: 0 },
@@ -334,8 +367,8 @@ const shortPresenceSession = Object.assign(
       trainerJoinedAt: '2026-11-15T10:00:00.000Z',
       trainerActiveSecondsInWindow: 10 * 60,
       trainerCountedSeconds: 10 * 60,
-      payoutEligible: false
-    }
+      payoutEligible: false,
+    },
   }
 );
 const shortResult = payout.buildPayout(
@@ -357,65 +390,106 @@ assert.strictEqual(gratitude.amount, 2000);
 assert.strictEqual(gratitude.currency, 'INR');
 assert.strictEqual(gratitude.creditDay, 1);
 assert.strictEqual(gratitude.label, 'Founder’s Gratitude Gift');
-assert.strictEqual(gratitude.note,
-  'Founder’s Gratitude Gift: ₹2,000 is credited to every trainer’s balance sheet on the first day of each month as a standing, non-revocable acknowledgement of faithful service, steady reliability, and the hard work they bring to every child’s learning. This credit is protected from deductions, cancellations and reversals, and may be adjusted only by the founder.');
+assert.strictEqual(
+  gratitude.note,
+  'Founder’s Gratitude Gift: ₹2,000 is credited to every trainer’s balance sheet on the first day of each month as a standing, non-revocable acknowledgement of faithful service, steady reliability, and the hard work they bring to every child’s learning. This credit is protected from deductions, cancellations and reversals, and may be adjusted only by the founder.'
+);
 
 const gratitudeUser = {
-  id: 'tg', name: 'Gratitude Trainer', role: 'trainer',
-  payPerSession: 350, attendanceBonusStreak: 0
+  id: 'tg',
+  name: 'Gratitude Trainer',
+  role: 'trainer',
+  payPerSession: 350,
+  attendanceBonusStreak: 0,
 };
 const gratitudeContext = { trainers: [], allSessions: [], attendance: [], provenance: 'test' };
-const gratitudeSession = Object.assign(
-  session('g1', 'tg', '2026-11-03T10:00:00.000Z', 'ended'),
-  { scheduledAt: '2026-11-03T10:00:00.000Z' }
-);
+const gratitudeSession = Object.assign(session('g1', 'tg', '2026-11-03T10:00:00.000Z', 'ended'), {
+  scheduledAt: '2026-11-03T10:00:00.000Z',
+});
 const gratitudeSecond = Object.assign({}, gratitudeSession, {
   id: 'g2',
   startedAt: '2026-11-04T10:00:00.000Z',
-  scheduledAt: '2026-11-04T10:00:00.000Z'
+  scheduledAt: '2026-11-04T10:00:00.000Z',
 });
 const withoutFounderCreditPolicy = Object.assign({}, policy, {
-  payout: Object.assign({}, policy.payout)
+  payout: Object.assign({}, policy.payout),
 });
 delete withoutFounderCreditPolicy.payout.founderGratitude;
 
 const creditStatement = payout.buildPayout(
-  gratitudeUser, [gratitudeSession], '2026-11', policy, gratitudeContext
+  gratitudeUser,
+  [gratitudeSession],
+  '2026-11',
+  policy,
+  gratitudeContext
 );
 const plainStatement = payout.buildPayout(
-  gratitudeUser, [gratitudeSession], '2026-11', withoutFounderCreditPolicy, gratitudeContext
+  gratitudeUser,
+  [gratitudeSession],
+  '2026-11',
+  withoutFounderCreditPolicy,
+  gratitudeContext
 );
 assert.strictEqual(creditStatement.amount.breakdown.founderGratitude, 2000);
 assert.strictEqual(plainStatement.amount.breakdown.founderGratitude, 0);
 assert.strictEqual(creditStatement.amount.value, plainStatement.amount.value + 2000);
-assert.strictEqual(creditStatement.amount.breakdown.basePay, plainStatement.amount.breakdown.basePay);
+assert.strictEqual(
+  creditStatement.amount.breakdown.basePay,
+  plainStatement.amount.breakdown.basePay
+);
 assert.strictEqual(creditStatement.amount.breakdown.fines, plainStatement.amount.breakdown.fines);
-assert.deepStrictEqual(creditStatement.sessionTiming.sessions, plainStatement.sessionTiming.sessions);
+assert.deepStrictEqual(
+  creditStatement.sessionTiming.sessions,
+  plainStatement.sessionTiming.sessions
+);
 
 const noSessionStatement = payout.buildPayout(
-  gratitudeUser, [], '2026-11', policy, gratitudeContext
+  gratitudeUser,
+  [],
+  '2026-11',
+  policy,
+  gratitudeContext
 );
 const twoSessionStatement = payout.buildPayout(
-  gratitudeUser, [gratitudeSession, gratitudeSecond], '2026-11', policy, gratitudeContext
+  gratitudeUser,
+  [gratitudeSession, gratitudeSecond],
+  '2026-11',
+  policy,
+  gratitudeContext
 );
 assert.strictEqual(noSessionStatement.amount.breakdown.founderGratitude, 2000);
 assert.strictEqual(twoSessionStatement.amount.breakdown.founderGratitude, 2000);
-assert.strictEqual(twoSessionStatement.amount.value,
-  twoSessionStatement.amount.breakdown.basePay + 2000);
-assert.ok(!creditStatement.sessionTiming.sessions.some(function (row) {
-  return 'founderGratitude' in row;
-}));
+assert.strictEqual(
+  twoSessionStatement.amount.value,
+  twoSessionStatement.amount.breakdown.basePay + 2000
+);
+assert.ok(
+  !creditStatement.sessionTiming.sessions.some(function (row) {
+    return 'founderGratitude' in row;
+  })
+);
 
 const invalidPeriodStatement = payout.buildPayout(
-  gratitudeUser, [gratitudeSession], 'not-a-period', policy, gratitudeContext
+  gratitudeUser,
+  [gratitudeSession],
+  'not-a-period',
+  policy,
+  gratitudeContext
 );
 assert.strictEqual(invalidPeriodStatement.amount.breakdown.founderGratitude, 0);
 const missingAmountPolicy = Object.assign({}, policy, {
-  payout: Object.assign({}, policy.payout, { founderGratitude: { currency: 'INR' } })
+  payout: Object.assign({}, policy.payout, { founderGratitude: { currency: 'INR' } }),
 });
-assert.strictEqual(payout.buildPayout(
-  gratitudeUser, [gratitudeSession], '2026-11', missingAmountPolicy, gratitudeContext
-).amount.breakdown.founderGratitude, 0);
+assert.strictEqual(
+  payout.buildPayout(
+    gratitudeUser,
+    [gratitudeSession],
+    '2026-11',
+    missingAmountPolicy,
+    gratitudeContext
+  ).amount.breakdown.founderGratitude,
+  0
+);
 
 /* Even when fines exceed every other earning, the protected credit stays at
    2,000 and the total is floored at the credit amount. */
@@ -429,13 +503,15 @@ for (let index = 0; index < 10; index += 1) {
     scheduledAt: '2026-11-20T10:00:00.000Z',
     startsAt: '2026-11-20T10:00:00.000Z',
     cancelledAt: '2026-11-19T10:00:00.000Z',
-    startedAt: '2026-11-20T10:00:00.000Z'
+    startedAt: '2026-11-20T10:00:00.000Z',
   });
 }
-const finedStatement = payout.buildPayout(
-  gratitudeUser, cancelledWithFine, '2026-11', policy,
-  { trainers: [], allSessions: cancelledWithFine, attendance: [], provenance: 'test' }
-);
+const finedStatement = payout.buildPayout(gratitudeUser, cancelledWithFine, '2026-11', policy, {
+  trainers: [],
+  allSessions: cancelledWithFine,
+  attendance: [],
+  provenance: 'test',
+});
 assert.ok(finedStatement.amount.breakdown.fines > finedStatement.amount.breakdown.basePay + 2000);
 assert.strictEqual(finedStatement.amount.breakdown.founderGratitude, 2000);
 assert.ok(finedStatement.amount.value >= 2000);

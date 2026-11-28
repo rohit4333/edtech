@@ -20,6 +20,7 @@ const sessionVersion = require('./sessionVersionService');
 const trainerOnboarding = require('./trainerOnboardingService');
 const notifications = require('./notificationService');
 const payoutService = require('./payoutService');
+const continuityRewardService = require('./continuityRewardService');
 const rmPay = require('./rmPayService');
 const slotService = require('./slotService');
 const config = require('../config');
@@ -122,12 +123,14 @@ async function trainerPayouts(user, sessions, allSessions, attendance, trainers,
     const slotPay = await Promise.resolve(
       slotService.unutilisedPayForPeriod(user, sessions, period)
     );
+    const continuityRewards = await continuityRewardService.listRewardsForUser(user, period);
     payouts.push(
       payoutService.buildPayout(user, sessions, period, appPolicy, {
         trainers: trainers,
         allSessions: allSessions,
         attendance: attendance,
         slotPay: slotPay,
+        continuityRewards: continuityRewards,
         /* Pass the decisions already loaded for this detail view so the payout
          statement carries the same dated reason the founder sees. */
         founderPenalties: penalties,

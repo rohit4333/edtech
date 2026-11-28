@@ -17,6 +17,9 @@
    ========================================================================== */
 
 const INR = 'INR';
+/* Fixed continuity reward: separate from rate, gratitude, MVT and slot pay. */
+const CONTINUITY_REWARD_AMOUNT = 500;
+const CONTINUITY_INTERVAL = 8;
 const HOUR_MS = 60 * 60 * 1000;
 const BILLABLE_STATUSES = ['ended', 'completed'];
 const NO_SHOW_STATUSES = ['no_show', 'noshow', 'no-show'];
@@ -469,7 +472,42 @@ function illustrativeDaily(index, rate) {
   return sessions * rate;
 }
 
-function buildDailySeries(user, sessions, period, config, asOf) {
+function roundMoney(value) {
+  return Math.round((Number(value) || 0) * 100) / 100;
+}
+
+/* Reward rows are prepared by continuityRewardService at credit time. This
+   builder only normalises the rows injected in context; it never reads a db. */
+function continuityRewardViews(rows) {
+  return (Array.isArray(rows) ? rows : [])
+    .filter(function (row) {
+      return Boolean(row && typeof row === 'object');
+    })
+    .map(function (row) {
+      return {
+        id: row.id || null,
+        date: row.date ? String(row.date).slice(0, 10) : null,
+        sessionId: row.sessionId || null,
+        studentId: row.studentId || null,
+        studentName: row.studentName || null,
+        ordinal: Number.isFinite(Number(row.ordinal)) ? Number(row.ordinal) : null,
+        block: Number.isFinite(Number(row.block)) ? Number(row.block) : null,
+        amount: roundMoney(row.amount),
+        currency: row.currency || INR,
+        creditedAt: row.creditedAt || null,
+      };
+    });
+}
+
+function recordDate(row, sessionsById) {
+  const direct = row && (row.date || (row.creditedAt ? String(row.creditedAt).slice(0, 10) : null));
+  if (direct && /^\d{4}-\d{2}-\d{2}/.test(String(direct))) return String(direct).slice(0, 10);
+  const session = row && row.sessionId ? sessionsById[String(row.sessionId)] : null;
+  const date = session && sessionDate(session);
+  return date ? toYmd(date) : null;
+}
+
+function buildDailySeries(user, sessions, period, config, asOf, extras) {
   const rate = rateFor(user, config);
   const rulesConfigured = Boolean(config.bonusRules && config.fineRules);
   const byDate = {};
@@ -491,13 +529,41 @@ function buildDailySeries(user, sessions, period, config, asOf) {
       byDate[key].amount += pay.baseAmount + pay.stretchPay;
     });
 
+  /* Extras never change the legacy daily/cumulative series: they only feed the
+     additive up/down/index view used by the chart. */
+  const addOns = extras || {};
+  const sessionsById = {};
+  (Array.isArray(addOns.allSessions) ? addOns.allSessions : []).forEach(function (session) {
+    if (session && session.id) sessionsById[String(session.id)] = session;
+  });
+  sessions.forEach(function (session) {
+    if (session && session.id) sessionsById[String(session.id)] = session;
+  });
+  const rewardByDate = {};
+  const fineByDate = {};
+  (Array.isArray(addOns.rewards) ? addOns.rewards : []).forEach(function (row) {
+    const date = recordDate(row, sessionsById);
+    if (date) rewardByDate[date] = roundMoney((rewardByDate[date] || 0) + Number(row.amount || 0));
+  });
+  (Array.isArray(addOns.fines) ? addOns.fines : []).forEach(function (row) {
+    const date = recordDate(row, sessionsById);
+    if (date) fineByDate[date] = roundMoney((fineByDate[date] || 0) + Number(row.amount || 0));
+  });
+
   let cumulative = 0;
-  const points = periodDays(period, asOf).map(function (day, index) {
+  let index = 0;
+  const points = periodDays(period, asOf).map(function (day, pointIndex) {
     const summary = byDate[day.date] || { count: 0, amount: 0 };
     const daily = rulesConfigured
       ? Math.round(summary.amount * 100) / 100
-      : illustrativeDaily(index, rate);
+      : illustrativeDaily(pointIndex, rate);
     cumulative += daily;
+    const reward = roundMoney(rewardByDate[day.date] || 0);
+    const fine = roundMoney(fineByDate[day.date] || 0);
+    const up = roundMoney(daily + reward);
+    const down = fine;
+    const net = roundMoney(up - down);
+    index = roundMoney(index + net);
     return {
       date: day.date,
       day: day.day,
@@ -505,6 +571,12 @@ function buildDailySeries(user, sessions, period, config, asOf) {
       daily: daily,
       cumulative: cumulative,
       sessions: rulesConfigured ? summary.count : null,
+      up: up,
+      down: down,
+      net: net,
+      index: index,
+      reward: reward,
+      fine: fine,
     };
   });
 
@@ -515,8 +587,8 @@ function buildDailySeries(user, sessions, period, config, asOf) {
     isIllustrative: !rulesConfigured,
     points: points,
     note: rulesConfigured
-      ? 'Base pay from completed sessions. Bonuses, fines and MVT awards are excluded from daily points.'
-      : 'Illustrative trend preview. Final amounts unlock when payout rules are confirmed.',
+      ? 'Base pay from completed sessions. Bonuses, MVT awards and fines stay out of daily/cumulative; up, down and index include rewards and fines.'
+      : 'Illustrative trend preview. Final amounts unlock when payout rules are confirmed; up, down and index include rewards and fines.',
   };
 }
 
@@ -524,6 +596,12 @@ function buildPayout(user, sessions, period, policy, context) {
   const config = (policy && policy.payout) || {};
   const options = context || {};
   const rate = rateFor(user, config);
+  const continuityRewardEntries = continuityRewardViews(options.continuityRewards);
+  const continuityRewardTotal = roundMoney(
+    continuityRewardEntries.reduce(function (sum, row) {
+      return sum + row.amount;
+    }, 0)
+  );
   const periodSessions = (sessions || []).filter(function (session) {
     return inPeriod(session, period);
   });
@@ -710,6 +788,7 @@ function buildPayout(user, sessions, period, policy, context) {
       attendance.bonus +
       mvt.award +
       slotPay +
+      continuityRewardTotal +
       founderGratitude -
       fineTotal -
       founderPenaltyTotal
@@ -742,6 +821,7 @@ function buildPayout(user, sessions, period, policy, context) {
         attendanceBonus: attendance.bonus,
         mvtAward: mvt.award,
         slotPay: slotPay,
+        continuityRewards: continuityRewardTotal,
         founderGratitude: founderGratitude,
         fines: fineTotal,
         founderPenalties: founderPenaltyTotal,
@@ -749,7 +829,8 @@ function buildPayout(user, sessions, period, policy, context) {
       note:
         'Calculated from completed sessions, shared late-join pay bands, 50 minutes within 55, 5 INR per full extra minute up to 55, attendance, MVT rank, 30% pay for unutilised committed slot hours and one session-pay per late trainer cancellation. Demos and regular classes share the same rate, duration, stretch and fine policy. With a child, pay unlocks only after 35 counted child minutes and 50 counted trainer minutes; under 35 child minutes there is no pay and exactly one session-pay is charged, with the late fine suppressed to prevent a double fine. Without a child, the trainer needs 15 counted minutes; below that there is no pay and one session-pay is charged. Mutual leave, no-shows and late trainer cancellations are not double-fined. ' +
         founderGratitudeNote +
-        founderPenaltyNote,
+        founderPenaltyNote +
+        ' Fixed ₹500 continuity reward at the start of every 9th/17th/… consecutive session with the same child.',
     },
     bonuses: {
       value: attendance.bonus,
@@ -788,6 +869,17 @@ function buildPayout(user, sessions, period, policy, context) {
       source: 'committed_slots',
       percentOfSessionRate: 30,
       rule: 'Unutilised hours inside a declared trainer slot are paid at 30% of the session rate; classes inside the slot are paid at 100% through session pay.',
+    },
+    /* Read-only mirror of the server-side session-start ledger. The rate,
+       gratitude, MVT and fine rules never consume or alter these rows. */
+    continuityRewards: {
+      value: continuityRewardTotal,
+      currency: INR,
+      source: 'session_start_ledger',
+      intervalSessions: CONTINUITY_INTERVAL,
+      amountPerReward: CONTINUITY_REWARD_AMOUNT,
+      count: continuityRewardEntries.length,
+      entries: continuityRewardEntries,
     },
     sessionTiming: {
       source: 'presence_events',
@@ -881,7 +973,11 @@ function buildPayout(user, sessions, period, policy, context) {
       noShow: 'No payout for a no-show; the session is marked as used for the student.',
       caps: 'Max 6 hours/day and min 3 hours/day, with a 6-session/day ceiling in policy.',
     },
-    dailySeries: buildDailySeries(user, payableSessions, period, config, options.asOf),
+    dailySeries: buildDailySeries(user, payableSessions, period, config, options.asOf, {
+      rewards: continuityRewardEntries,
+      fines: fines,
+      allSessions: options.allSessions || sessions || [],
+    }),
     provenance: options.provenance || 'mock',
   };
 }

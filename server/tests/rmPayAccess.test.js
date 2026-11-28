@@ -139,6 +139,7 @@ async function main() {
       'attendanceBonus',
       'mvtAward',
       'slotPay',
+      'continuityRewards',
       'founderGratitude',
       'fines',
     ].forEach(function (key) {
@@ -155,6 +156,11 @@ async function main() {
         currentStatement.amount.note
       ),
       'manager statement includes session timing, caps and notes without redaction'
+    );
+    ok(
+      Boolean(currentStatement.continuityRewards) &&
+        currentStatement.continuityRewards.source === 'session_start_ledger',
+      'continuity rewards are a read-only statement view for the manager'
     );
     ok(
       !/passwordHash|passwordSalt/.test(rmDetail.text),
@@ -366,6 +372,21 @@ async function main() {
       rmClient,
       /penalty\.reason|entry\.reason/,
       'the manager client renders founder reasons'
+    );
+
+    /* Continuity rewards are session-start credits, never an RM-editable
+       ledger. No RM route or RM pay service may grow a write path for them. */
+    const rmPaySource = read('server/services/rmPayService.js');
+    const adminRoutes = read('server/routes/admin.js');
+    absent(
+      rmPaySource,
+      /continuityReward/i,
+      'continuity rewards never enter the RM payment ledger service'
+    );
+    absent(
+      adminRoutes,
+      /continuityReward/i,
+      'no admin/RM route exposes a continuity reward write path'
     );
   } finally {
     await new Promise(function (resolve) {

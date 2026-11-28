@@ -6,6 +6,7 @@ const auth = require('../middleware/auth');
 const serializers = require('../serializers');
 const realtime = require('../realtime');
 const payoutService = require('../services/payoutService');
+const continuityRewardService = require('../services/continuityRewardService');
 const quizGenerator = require('../quiz/generator');
 const quizTemplates = require('../quiz/templates');
 const moderation = require('../quiz/moderation');
@@ -153,6 +154,7 @@ async function sendPayout(req, res, period) {
     });
   }
   const context = await payoutContext();
+  context.continuityRewards = await continuityRewardService.listRewardsForUser(req.user, period);
   const sessions = await sessionsFor(req.user);
   context.slotPay = await slotService.unutilisedPayForPeriod(req.user, sessions, period);
 

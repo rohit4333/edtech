@@ -1280,8 +1280,41 @@
     });
   }
 
+  /* Continuity rewards come from the session-start ledger. Show every credited
+     block — no estimate, no rounding, and no rewriting of the payout rates. */
+  function renderContinuityRewards(payout) {
+    var mount = $('#payoutContinuityNote');
+    var list = $('#payoutContinuityList');
+    if (!mount || !list) return;
+    var rewards = (payout && payout.continuityRewards) || {};
+    var rows =
+      payout && payout.continuityRewards && Array.isArray(payout.continuityRewards.entries)
+        ? payout.continuityRewards.entries.slice()
+        : [];
+    list.innerHTML = '';
+    mount.hidden = !rows.length;
+    rows.forEach(function (row) {
+      var item = document.createElement('li');
+      /* textContent is the escape boundary: names and ids stay inert text. */
+      item.textContent =
+        (row.date || '—') +
+        ' · ' +
+        inr(row.amount) +
+        ' · block ' +
+        (row.block === undefined || row.block === null ? '—' : row.block) +
+        ' · session ' +
+        (row.ordinal === undefined || row.ordinal === null ? '—' : row.ordinal) +
+        ' · ' +
+        (row.studentName || row.studentId || 'Child') +
+        ' · ' +
+        (row.sessionId || '—');
+      list.appendChild(item);
+    });
+  }
+
   function renderPayoutTrend(payout) {
     renderFounderPenalties(payout);
+    renderContinuityRewards(payout);
     var mount = $('#payoutChart');
     if (!mount) return;
 
@@ -1337,12 +1370,27 @@
     var maxValue = 1;
 
     points.forEach(function (point) {
-      maxValue = Math.max(maxValue, Number(point.daily) || 0, Number(point.cumulative) || 0);
+      var up = finiteNumber(point.up);
+      var down = finiteNumber(point.down);
+      var indexValue = finiteNumber(point.index);
+      maxValue = Math.max(
+        maxValue,
+        Number(point.daily) || 0,
+        Number(point.cumulative) || 0,
+        up === null ? 0 : up,
+        down === null ? 0 : down,
+        indexValue === null ? 0 : indexValue
+      );
     });
     maxValue = maxValue * 1.12;
 
     function y(value) {
       return baseline - ((Number(value) || 0) / maxValue) * plotHeight;
+    }
+
+    /* An absent field is shown as a dash, never as a fabricated zero. */
+    function moneyOrDash(value) {
+      return value === null ? '—' : inr(value);
     }
 
     var count = points.length;
@@ -1392,38 +1440,94 @@
       var center = left + group * (index + 0.5);
       var daily = Number(point.daily) || 0;
       var cumulative = Number(point.cumulative) || 0;
+      var up = finiteNumber(point.up);
+      var down = finiteNumber(point.down);
+      var net = finiteNumber(point.net);
+      var reward = finiteNumber(point.reward);
+      var fine = finiteNumber(point.fine);
+      var indexValue = finiteNumber(point.index);
+      var hasMoves =
+        up !== null ||
+        down !== null ||
+        net !== null ||
+        reward !== null ||
+        fine !== null ||
+        indexValue !== null;
+      /* Base pay plus rewards is the UP move; fines are the DOWN move. */
+      var upValue = hasMoves && up !== null ? up : daily;
+      var downValue = hasMoves && down !== null ? down : 0;
+      var lineValue = indexValue !== null ? indexValue : cumulative;
       var dailyHeight = daily > 0 ? Math.max(2, baseline - y(daily)) : 0;
       var cumulativeHeight = cumulative > 0 ? Math.max(2, baseline - y(cumulative)) : 0;
+      var upHeight = upValue > 0 ? Math.max(2, baseline - y(upValue)) : 0;
+      var downHeight = downValue > 0 ? Math.max(2, baseline - y(downValue)) : 0;
       var title = escapeXml(
-        (point.label || '') + ' · daily ' + inr(daily) + ' · accumulated ' + inr(cumulative)
+        hasMoves
+          ? (point.date || point.label || '') +
+              ' · up ' +
+              inr(upValue) +
+              ' · down ' +
+              inr(downValue) +
+              ' · net ' +
+              inr(net === null ? upValue - downValue : net) +
+              ' · reward ' +
+              moneyOrDash(reward) +
+              ' · fine ' +
+              moneyOrDash(fine)
+          : (point.label || '') + ' · daily ' + inr(daily) + ' · accumulated ' + inr(cumulative)
       );
 
       chunks.push('<g><title>' + title + '</title>');
-      chunks.push(
-        '<rect class="tc-bar-cumulative" x="' +
-          (center + 1).toFixed(1) +
-          '" y="' +
-          (baseline - cumulativeHeight).toFixed(1) +
-          '" width="' +
-          barWidth.toFixed(1) +
-          '" height="' +
-          cumulativeHeight.toFixed(1) +
-          '" rx="2"/>'
-      );
-      chunks.push(
-        '<rect class="tc-bar-daily" x="' +
-          (center - barWidth - 1).toFixed(1) +
-          '" y="' +
-          (baseline - dailyHeight).toFixed(1) +
-          '" width="' +
-          barWidth.toFixed(1) +
-          '" height="' +
-          dailyHeight.toFixed(1) +
-          '" rx="2"/>'
-      );
+      if (hasMoves) {
+        chunks.push(
+          '<rect class="tc-bar-up" x="' +
+            (center - barWidth - 1).toFixed(1) +
+            '" y="' +
+            (baseline - upHeight).toFixed(1) +
+            '" width="' +
+            barWidth.toFixed(1) +
+            '" height="' +
+            upHeight.toFixed(1) +
+            '" rx="2"/>'
+        );
+        chunks.push(
+          '<rect class="tc-bar-down" x="' +
+            (center + 1).toFixed(1) +
+            '" y="' +
+            (baseline - downHeight).toFixed(1) +
+            '" width="' +
+            barWidth.toFixed(1) +
+            '" height="' +
+            downHeight.toFixed(1) +
+            '" rx="2"/>'
+        );
+      } else {
+        chunks.push(
+          '<rect class="tc-bar-cumulative" x="' +
+            (center + 1).toFixed(1) +
+            '" y="' +
+            (baseline - cumulativeHeight).toFixed(1) +
+            '" width="' +
+            barWidth.toFixed(1) +
+            '" height="' +
+            cumulativeHeight.toFixed(1) +
+            '" rx="2"/>'
+        );
+        chunks.push(
+          '<rect class="tc-bar-daily" x="' +
+            (center - barWidth - 1).toFixed(1) +
+            '" y="' +
+            (baseline - dailyHeight).toFixed(1) +
+            '" width="' +
+            barWidth.toFixed(1) +
+            '" height="' +
+            dailyHeight.toFixed(1) +
+            '" rx="2"/>'
+        );
+      }
       chunks.push('</g>');
 
-      linePoints.push(center.toFixed(1) + ',' + y(cumulative).toFixed(1));
+      linePoints.push(center.toFixed(1) + ',' + y(lineValue).toFixed(1));
 
       if (index % labelEvery === 0 || index === count - 1) {
         chunks.push(
@@ -1438,25 +1542,27 @@
       }
     });
 
-    chunks.push('<polyline class="tc-line" points="' + linePoints.join(' ') + '"/>');
+    chunks.push('<polyline class="tc-line tc-index-line" points="' + linePoints.join(' ') + '"/>');
 
     var dotEvery = Math.max(1, Math.ceil(count / 6));
     points.forEach(function (point, index) {
       if (index !== 0 && index !== count - 1 && index % dotEvery !== 0) return;
+      var dotIndex = finiteNumber(point.index);
       chunks.push(
-        '<circle class="tc-dot" cx="' +
+        '<circle class="tc-dot tc-index-dot" cx="' +
           (left + group * (index + 0.5)).toFixed(1) +
           '" cy="' +
-          y(point.cumulative).toFixed(1) +
+          y(dotIndex !== null ? dotIndex : point.cumulative).toFixed(1) +
           '" r="2.6"/>'
       );
     });
 
     var latest = points[count - 1];
+    var latestIndex = finiteNumber(latest.index);
     var lastX = left + group * (count - 0.5);
-    var lastY = y(latest.cumulative);
+    var lastY = y(latestIndex !== null ? latestIndex : latest.cumulative);
     chunks.push(
-      '<circle class="tc-dot-latest" cx="' +
+      '<circle class="tc-dot-latest tc-index-dot" cx="' +
         lastX.toFixed(1) +
         '" cy="' +
         lastY.toFixed(1) +
@@ -1468,7 +1574,9 @@
         '" y="' +
         (lastY - 10).toFixed(1) +
         '" text-anchor="end">' +
-        inr(latest.cumulative) +
+        escapeXml(
+          latestIndex !== null ? 'Your winning index ' + inr(latestIndex) : inr(latest.cumulative)
+        ) +
         '</text>'
     );
 
@@ -1486,11 +1594,23 @@
         (payout.period || 'this period') +
         '. Latest accumulated ' +
         inr(latest.cumulative) +
+        (latestIndex !== null ? ' · your winning index ' + inr(latestIndex) : '') +
         (series.isIllustrative ? ', illustrative preview' : '') +
         '.'
     );
 
-    setText('#payoutTrendTotal', (series.isIllustrative ? '≈ ' : '') + inr(latest.cumulative));
+    /* The headline follows the trading "price": the running net index once it
+       exists, with base accumulation as the honest fallback for older data. */
+    var headlineIndex = finiteNumber(latest.index);
+    setText(
+      '#payoutTrendHeadline',
+      headlineIndex !== null ? 'Your winning index this period' : 'Accumulated this period'
+    );
+    setText(
+      '#payoutTrendTotal',
+      (series.isIllustrative ? '≈ ' : '') +
+        inr(headlineIndex !== null ? headlineIndex : latest.cumulative)
+    );
     if (foot) foot.classList.toggle('is-live', !series.isIllustrative);
     setText(badge, series.isIllustrative ? 'Preview' : 'Recorded');
     setText(note, series.note || '');

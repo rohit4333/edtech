@@ -12,6 +12,7 @@ const { spawnSync } = require('child_process');
 
 const suites = [
   'tests/payoutService.test.js',
+  'tests/continuityReward.test.js',
   'tests/attendancePolicy.test.js',
   'tests/leaveService.test.js',
   'tests/masteryGating.test.js',
@@ -53,6 +54,7 @@ const suites = [
   'tests/relationshipManager.test.js',
   'tests/rmPayAccess.test.js',
   'tests/rewardDeck.test.js',
+  'tests/trainerPayInsights.test.js',
   'tests/registration.test.js',
   'tests/passwordFlow.test.js',
   'tests/adminAudit.test.js',

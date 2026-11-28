@@ -728,6 +728,14 @@ async function main() {
     assert.strictEqual(payout.status, 200);
     assert.strictEqual(typeof payout.body.payout.amount.value, 'number');
     assert.strictEqual(payout.body.payout.amount.currency, 'INR');
+    const payoutRewards = payout.body.payout.continuityRewards;
+    assert.ok(payoutRewards && typeof payoutRewards === 'object');
+    assert.strictEqual(payoutRewards.currency, 'INR');
+    assert.strictEqual(payoutRewards.source, 'session_start_ledger');
+    assert.strictEqual(payoutRewards.intervalSessions, 8);
+    assert.strictEqual(payoutRewards.amountPerReward, 500);
+    assert.ok(Array.isArray(payoutRewards.entries));
+    assert.strictEqual(typeof payout.body.payout.amount.breakdown.continuityRewards, 'number');
 
     const schedule = await request(
       'GET',

@@ -773,12 +773,15 @@
               <div class="trend-body">
                 <div class="trend-headline">
                   <div>
-                    <p class="mono">Accumulated this period</p>
+                    <p class="mono" id="payoutTrendHeadline">Accumulated this period</p>
                     <p class="trend-total num" id="payoutTrendTotal">₹—</p>
                   </div>
                   <div class="trend-legend" aria-hidden="true">
                     <span><i class="legend-daily"></i>Today&rsquo;s earning</span>
                     <span><i class="legend-cumulative"></i>Accumulated</span>
+                    <span><i class="legend-up"></i>Up move</span>
+                    <span><i class="legend-down"></i>Down move</span>
+                    <span><i class="legend-index"></i>Payout index</span>
                   </div>
                 </div>
                 <div
@@ -809,6 +812,13 @@
                 <div class="founder-penalty-note" id="payoutPenaltyNote" hidden>
                   <p class="mono">Founder-recorded decisions · date, amount and reason</p>
                   <ul id="payoutPenaltyList"></ul>
+                </div>
+                <div class="continuity-rewards-note" id="payoutContinuityNote" hidden>
+                  <p class="mono">
+                    Winning streak · every 8 sessions with the same child unlocks ₹500 before the
+                    next block.
+                  </p>
+                  <ul id="payoutContinuityList"></ul>
                 </div>
               </div>
             </section>
