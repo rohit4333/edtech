@@ -223,7 +223,7 @@ function balanceSurfaceChecks() {
   /* Server-owned SAR pricing lives in policy, mirrored flat for public reads. */
   const rules = packPolicy.parentPack || packPolicy;
   ok(rules.currency === 'SAR', 'pack policy is SAR-only');
-  ok(rules.pricePerSessionSAR === 90, 'pack policy pins SAR 90 per session');
+  ok(rules.pricePerSessionSAR === 35, 'pack policy pins SAR 35 per session');
   ok(rules.minSessions === 8 && rules.maxSessions === 96, 'pack policy pins 8–96 sessions');
   ok(rules.sessionsPerMonth === 8 && rules.multipleOf === 8, 'pack policy pins whole months of 8');
   ok(rules.standardMax === 32 && rules.bulkMin === 40, 'pack policy pins the deck boundary');
@@ -290,7 +290,7 @@ function balanceSurfaceChecks() {
     'the standard deck copy is visible'
   );
   has(parentHtml, /Bulk\s+deck\s*·\s*40\s*–\s*96\s+sessions/, 'the bulk deck copy is visible');
-  has(parentHtml, /SAR\s+90\s+per\s+session/, 'the per-session price is visible');
+  has(parentHtml, /SAR\s+35\s+per\s+session/, 'the per-session price is visible');
   has(parentHtml, /8\s+sessions\s+per\s+month/, 'the whole-month copy is visible');
   has(
     parentHtml,

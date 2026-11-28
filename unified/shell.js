@@ -700,7 +700,7 @@
         [
           'Standard deck · 8–32 sessions',
           'Bulk deck · 40–96 sessions',
-          'SAR 90 per session',
+          'SAR 35 per session',
           '8 sessions per month',
           'Choose 8 / 16 / 24 / 32 sessions or enter any multiple of 8 (8–96).',
           '5% off every session when you book 8 or 16',

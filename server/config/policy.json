@@ -210,7 +210,7 @@
   },
   "parentPack": {
     "currency": "SAR",
-    "pricePerSessionSAR": 90,
+    "pricePerSessionSAR": 35,
     "sessionsPerMonth": 8,
     "multipleOf": 8,
     "minSessions": 8,
@@ -229,7 +229,7 @@
     "note": "SAR-only parent packs sold in whole-month blocks of 8 sessions; 8 or 16 = 5% off, 24 or 32 = 8% off, 40–72 = 10% off, 80–96 = 15% off; trainer pay stays INR."
   },
   "currency": "SAR",
-  "pricePerSessionSAR": 90,
+  "pricePerSessionSAR": 35,
   "sessionsPerMonth": 8,
   "multipleOf": 8,
   "minSessions": 8,

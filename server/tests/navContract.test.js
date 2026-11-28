@@ -594,7 +594,7 @@ const indexCopy = visibleCopy(read('index.html'));
 /* Patterns allow any whitespace/line break so Prettier reflows cannot break the
    public pricing contract. All four tiers must be visible on both surfaces. */
 const packCopyPatterns = [
-  /SAR\s+90\s+per\s+session/,
+  /SAR\s+35\s+per\s+session/,
   /8\s+sessions\s+per\s+month/,
   /Standard\s+deck\s*·\s*8\s*–\s*32\s+sessions/,
   /Bulk\s+deck\s*·\s*40\s*–\s*96\s+sessions/,

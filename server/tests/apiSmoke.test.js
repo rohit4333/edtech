@@ -163,7 +163,7 @@ async function main() {
     const packBefore = await request('GET', '/api/parent/wallet', undefined, parent);
     assert.strictEqual(packBefore.status, 200);
     assert.strictEqual(packBefore.body.currency, 'SAR');
-    assert.strictEqual(packBefore.body.pricing.pricePerSessionSAR, 90);
+    assert.strictEqual(packBefore.body.pricing.pricePerSessionSAR, 35);
     assert.strictEqual(packBefore.body.pricing.sessionsPerMonth, 8);
     assert.strictEqual(packBefore.body.pricing.multipleOf, 8);
     assert.strictEqual(packBefore.body.pricing.monthLabel, '8 sessions per month');
@@ -201,18 +201,18 @@ async function main() {
 
     /* Every purchasable whole month, including all four tier boundaries. */
     const expectedQuotes = [
-      { count: 8, deck: 'standard', subtotal: 720, percent: 5, discount: 36, total: 684 },
-      { count: 16, deck: 'standard', subtotal: 1440, percent: 5, discount: 72, total: 1368 },
-      { count: 24, deck: 'standard', subtotal: 2160, percent: 8, discount: 172.8, total: 1987.2 },
-      { count: 32, deck: 'standard', subtotal: 2880, percent: 8, discount: 230.4, total: 2649.6 },
-      { count: 40, deck: 'bulk', subtotal: 3600, percent: 10, discount: 360, total: 3240 },
-      { count: 48, deck: 'bulk', subtotal: 4320, percent: 10, discount: 432, total: 3888 },
-      { count: 56, deck: 'bulk', subtotal: 5040, percent: 10, discount: 504, total: 4536 },
-      { count: 64, deck: 'bulk', subtotal: 5760, percent: 10, discount: 576, total: 5184 },
-      { count: 72, deck: 'bulk', subtotal: 6480, percent: 10, discount: 648, total: 5832 },
-      { count: 80, deck: 'bulk', subtotal: 7200, percent: 15, discount: 1080, total: 6120 },
-      { count: 88, deck: 'bulk', subtotal: 7920, percent: 15, discount: 1188, total: 6732 },
-      { count: 96, deck: 'bulk', subtotal: 8640, percent: 15, discount: 1296, total: 7344 },
+      { count: 8, deck: 'standard', subtotal: 280, percent: 5, discount: 14, total: 266 },
+      { count: 16, deck: 'standard', subtotal: 560, percent: 5, discount: 28, total: 532 },
+      { count: 24, deck: 'standard', subtotal: 840, percent: 8, discount: 67.2, total: 772.8 },
+      { count: 32, deck: 'standard', subtotal: 1120, percent: 8, discount: 89.6, total: 1030.4 },
+      { count: 40, deck: 'bulk', subtotal: 1400, percent: 10, discount: 140, total: 1260 },
+      { count: 48, deck: 'bulk', subtotal: 1680, percent: 10, discount: 168, total: 1512 },
+      { count: 56, deck: 'bulk', subtotal: 1960, percent: 10, discount: 196, total: 1764 },
+      { count: 64, deck: 'bulk', subtotal: 2240, percent: 10, discount: 224, total: 2016 },
+      { count: 72, deck: 'bulk', subtotal: 2520, percent: 10, discount: 252, total: 2268 },
+      { count: 80, deck: 'bulk', subtotal: 2800, percent: 15, discount: 420, total: 2380 },
+      { count: 88, deck: 'bulk', subtotal: 3080, percent: 15, discount: 462, total: 2618 },
+      { count: 96, deck: 'bulk', subtotal: 3360, percent: 15, discount: 504, total: 2856 },
     ];
     for (const expected of expectedQuotes) {
       const quoted = await request(
@@ -298,9 +298,9 @@ async function main() {
       const credit8 = await request('POST', '/api/parent/pack/checkout', { count: 8 }, parent);
       assert.strictEqual(credit8.status, 201);
       assert.strictEqual(credit8.body.quote.discountPercent, 5);
-      assert.strictEqual(credit8.body.quote.discountSAR, 36);
-      assert.strictEqual(credit8.body.quote.totalSAR, 684);
-      assert.strictEqual(credit8.body.receipt, '8 sessions credited · SAR 684');
+      assert.strictEqual(credit8.body.quote.discountSAR, 14);
+      assert.strictEqual(credit8.body.quote.totalSAR, 266);
+      assert.strictEqual(credit8.body.receipt, '8 sessions credited · SAR 266');
       assert.strictEqual(credit8.body.balance, 16);
       assert.strictEqual(credit8.body.payment.provider, 'mock');
       assert.strictEqual(credit8.body.payment.currency, 'SAR');
@@ -310,25 +310,25 @@ async function main() {
       const credit24 = await request('POST', '/api/parent/pack/checkout', { count: 24 }, parent);
       assert.strictEqual(credit24.status, 201);
       assert.strictEqual(credit24.body.quote.discountPercent, 8);
-      assert.strictEqual(credit24.body.quote.discountSAR, 172.8);
-      assert.strictEqual(credit24.body.quote.totalSAR, 1987.2);
-      assert.strictEqual(credit24.body.receipt, '24 sessions credited · SAR 1987.20');
+      assert.strictEqual(credit24.body.quote.discountSAR, 67.2);
+      assert.strictEqual(credit24.body.quote.totalSAR, 772.8);
+      assert.strictEqual(credit24.body.receipt, '24 sessions credited · SAR 772.80');
       assert.strictEqual(credit24.body.balance, 40);
 
       const credit40 = await request('POST', '/api/parent/pack/checkout', { count: 40 }, parent);
       assert.strictEqual(credit40.status, 201);
       assert.strictEqual(credit40.body.quote.discountPercent, 10);
-      assert.strictEqual(credit40.body.quote.discountSAR, 360);
-      assert.strictEqual(credit40.body.quote.totalSAR, 3240);
-      assert.strictEqual(credit40.body.receipt, '40 sessions credited · SAR 3240');
+      assert.strictEqual(credit40.body.quote.discountSAR, 140);
+      assert.strictEqual(credit40.body.quote.totalSAR, 1260);
+      assert.strictEqual(credit40.body.receipt, '40 sessions credited · SAR 1260');
       assert.strictEqual(credit40.body.balance, 80);
 
       const credit80 = await request('POST', '/api/parent/pack/checkout', { count: 80 }, parent);
       assert.strictEqual(credit80.status, 201);
       assert.strictEqual(credit80.body.quote.discountPercent, 15);
-      assert.strictEqual(credit80.body.quote.discountSAR, 1080);
-      assert.strictEqual(credit80.body.quote.totalSAR, 6120);
-      assert.strictEqual(credit80.body.receipt, '80 sessions credited · SAR 6120');
+      assert.strictEqual(credit80.body.quote.discountSAR, 420);
+      assert.strictEqual(credit80.body.quote.totalSAR, 2380);
+      assert.strictEqual(credit80.body.receipt, '80 sessions credited · SAR 2380');
       assert.strictEqual(credit80.body.balance, 160);
       assert.strictEqual(providerCalls, 0, 'no checkout reached an external payment provider');
 

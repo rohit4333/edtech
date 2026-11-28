@@ -51,7 +51,7 @@ function rules() {
       : [fallback];
   return {
     currency: RULES.currency || 'SAR',
-    pricePerSessionSAR: Number(RULES.pricePerSessionSAR) || 90,
+    pricePerSessionSAR: Number(RULES.pricePerSessionSAR) || 35,
     sessionsPerMonth: Number(RULES.sessionsPerMonth) || 8,
     multipleOf: Number(RULES.multipleOf) || 8,
     minSessions: Number(RULES.minSessions) || 8,
