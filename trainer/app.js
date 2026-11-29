@@ -33,6 +33,7 @@
   var warningRemainingSeconds = null;
   var warningAnnounced = false;
   var warningStateShown = false;
+  var topicChecksComplete = false;
   var payGateDeck = $('#payGateDeck');
   var payGateBars = {
     child: payGateDeck && $('[data-meter="child"] i', payGateDeck),
@@ -1780,6 +1781,7 @@
     if (!payGateDeck) return;
     payGateDeck.hidden = true;
     payGateDeck.classList.remove('is-met');
+    topicChecksComplete = false;
   }
 
   function countedMinutes(value) {
@@ -1816,6 +1818,7 @@
     showPayGateDeck();
     if (!gate) {
       payGateDeck.classList.remove('is-met');
+      topicChecksComplete = false;
       setText('#payGateState', 'Pay gate unavailable');
       setPayMeter('Child', 'Child', '—', 0, 0);
       setPayMeter('Trainer', 'Trainer', '—', 0, 0);
@@ -1841,6 +1844,29 @@
     var childValue;
     var trainerValue;
     var note;
+
+    topicChecksComplete = gate.topicChecksComplete === true;
+    if (topicChecksComplete) {
+      var checks = gate.topicChecks || {};
+      var checkTotal = Number(checks.total) || 0;
+      var checkDone = Number(checks.completed) || 0;
+      clearDeskWarning();
+      setText('#payGateState', 'All topic checks signed');
+      setText(
+        '#payGateNote',
+        'Timing gates waived · you may end the class now and keep full session pay.'
+      );
+      setPayMeter(
+        'Child',
+        'Checks',
+        checkTotal ? checkDone + '/' + checkTotal + ' signed' : 'Complete',
+        checkDone,
+        checkTotal
+      );
+      setPayMeter('Trainer', 'Full pay', 'Unlocked', checkDone, checkTotal);
+      payGateDeck.classList.add('is-met');
+      return;
+    }
 
     if (!childJoined) {
       stateText = 'Child not joined';
@@ -1925,6 +1951,7 @@
   function handleDeskEvent(event) {
     if (!event || !event.event) return;
     if (event.event === 'session.warning') {
+      if (topicChecksComplete) return;
       showDeskWarning(event.payload || {}, true);
       toast('Five minutes left. Wrap up the class now.');
     } else if (event.event === 'participant.joined' || event.event === 'participant.left') {
@@ -1944,6 +1971,10 @@
   function applySessionState(state) {
     var payload = state || {};
     applyPayGate(payload.payGate);
+    if (topicChecksComplete) {
+      clearDeskWarning();
+      return;
+    }
     var timing = payload.sessionTiming;
     if (!timing) return;
     if (timing.closeReached === true) {

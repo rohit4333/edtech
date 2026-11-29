@@ -11,7 +11,7 @@
     "requiredTeachingMinutes": 50,
     "completionWindowMinutes": 60,
     "completionWindowStartOffsetMinutes": -1,
-    "note": "The room clock starts when verified trainer presence begins. The pay window is -01:00 to +59:00 from the scheduled start; the trainer must complete 50 active teaching minutes inside it. Reconnects pause and resume the active timer.",
+    "note": "The room clock starts when verified trainer presence begins. The pay window is -01:00 to +59:00 from the scheduled start; the trainer must complete 50 active teaching minutes inside it. Reconnects pause and resume the active timer. When every trainer-owned planner topic check is signed off, those timing gates are waived and the trainer may end early with full pay and no fine.",
     "lifetime": {
       "regular": {
         "durationMinutes": 50,
@@ -67,7 +67,7 @@
     "trainerMinPresentWithStudentMinutes": 50,
     "studentMinPresentMinutes": 15,
     "studentMinPayGateMinutes": 35,
-    "payGateNote": "With the child present, trainer pay unlocks only after the child has 35 counted minutes and the trainer has 50 active teaching minutes. Without the child, 15 counted trainer minutes are enough.",
+    "payGateNote": "With the child present, trainer pay unlocks only after the child has 35 counted minutes and the trainer has 50 active teaching minutes. Without the child, 15 counted trainer minutes are enough. Every signed-off planner topic check waives those timing gates, so the trainer can end early and still get full pay.",
     "learningEventsForPresent": 3,
     "trainerPayRequiresPresence": true,
     "sourcePriority": ["livekit_webhook", "heartbeat"]
@@ -126,6 +126,12 @@
       "penalty": "session_pay",
       "appliesTo": "trainer_cancellation",
       "currency": "INR"
+    },
+    "topicCheckOverride": {
+      "requiresAllChecksSigned": true,
+      "waivesTimingGates": true,
+      "waivesFines": true,
+      "note": "When every planner topic check in the session is signed off by the trainer (or by a correct child answer), the lesson is complete. The trainer may discontinue the class immediately and still receives the full session rate with no late, short-presence or child-gate fine."
     },
     "lateJoinBands": [
       { "fromMinutes": 0, "toMinutes": 5, "payFactor": 1, "code": "on_time", "label": "Full pay" },

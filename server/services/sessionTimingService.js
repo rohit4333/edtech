@@ -16,7 +16,12 @@
  * Dashboard login and RTC token requests are not presence. Only verified
  * LiveKit webhooks and active heartbeats can supply `trainerJoinedAt` here.
  * Legacy sessions without timing evidence keep a neutral factor of 1 so old
- * payout statements are not rewritten silently. */
+ * payout statements are not rewritten silently.
+ *
+ * Founder update: when every trainer-owned planner topic check is signed off,
+ * the lesson is considered delivered. Time bands, the child gate and teaching
+ * minute gate are waived so the trainer may end early and still get full pay
+ * with no fine. */
 const appPolicy = require('../config/policy.json');
 
 const MINUTE_MS = 60 * 1000;
@@ -24,7 +29,7 @@ const DEFAULTS = {
   clockStartOffsetMinutes: -1,
   requiredTeachingMinutes: 50,
   completionWindowMinutes: 60,
-  completionWindowStartOffsetMinutes: -1
+  completionWindowStartOffsetMinutes: -1,
 };
 /* Session lifetime is the same for demos and regular classes: a 50-minute
    teaching requirement, a five-minute warning at 50 and a server-owned close
@@ -35,17 +40,45 @@ const DEFAULT_REGULAR_LIFETIME = {
   closeAtMinutes: 55,
   requiredTeachingMinutes: 50,
   completionWindowMinutes: 60,
-  completionWindowStartOffsetMinutes: -1
+  completionWindowStartOffsetMinutes: -1,
 };
 const DEFAULT_LIFETIME = {
   regular: DEFAULT_REGULAR_LIFETIME,
-  demo: Object.assign({}, DEFAULT_REGULAR_LIFETIME)
+  demo: Object.assign({}, DEFAULT_REGULAR_LIFETIME),
 };
 const DEFAULT_BANDS = [
-  { fromMinutes: 0, toMinutes: 5, payFactor: 1, code: 'on_time', label: 'Full pay', fineSessions: 0 },
-  { fromMinutes: 5, toMinutes: 10, payFactor: 0.5, code: 'half_pay', label: 'Half pay', fineSessions: 0 },
-  { fromMinutes: 10, toMinutes: 15, payFactor: 0, code: 'no_pay', label: 'No pay', fineSessions: 0 },
-  { fromMinutes: 15, toMinutes: null, payFactor: 0, code: 'no_pay_fine_forfeited', label: 'No pay', fineSessions: 0 }
+  {
+    fromMinutes: 0,
+    toMinutes: 5,
+    payFactor: 1,
+    code: 'on_time',
+    label: 'Full pay',
+    fineSessions: 0,
+  },
+  {
+    fromMinutes: 5,
+    toMinutes: 10,
+    payFactor: 0.5,
+    code: 'half_pay',
+    label: 'Half pay',
+    fineSessions: 0,
+  },
+  {
+    fromMinutes: 10,
+    toMinutes: 15,
+    payFactor: 0,
+    code: 'no_pay',
+    label: 'No pay',
+    fineSessions: 0,
+  },
+  {
+    fromMinutes: 15,
+    toMinutes: null,
+    payFactor: 0,
+    code: 'no_pay_fine_forfeited',
+    label: 'No pay',
+    fineSessions: 0,
+  },
 ];
 
 function positiveNumber(value, fallback) {
@@ -60,41 +93,52 @@ function lifetimeValues(values, defaults) {
     warningAtMinutes: positiveNumber(configured.warningAtMinutes, defaults.warningAtMinutes),
     closeAtMinutes: positiveNumber(configured.closeAtMinutes, defaults.closeAtMinutes),
     requiredTeachingMinutes: positiveNumber(
-      configured.requiredTeachingMinutes, defaults.requiredTeachingMinutes
+      configured.requiredTeachingMinutes,
+      defaults.requiredTeachingMinutes
     ),
     completionWindowMinutes: positiveNumber(
-      configured.completionWindowMinutes, defaults.completionWindowMinutes
+      configured.completionWindowMinutes,
+      defaults.completionWindowMinutes
     ),
     completionWindowStartOffsetMinutes: Number.isFinite(
       Number(configured.completionWindowStartOffsetMinutes)
-    ) ? Number(configured.completionWindowStartOffsetMinutes)
-      : defaults.completionWindowStartOffsetMinutes
+    )
+      ? Number(configured.completionWindowStartOffsetMinutes)
+      : defaults.completionWindowStartOffsetMinutes,
   };
 }
 
 function settings() {
-  const configured = appPolicy.sessionTiming && typeof appPolicy.sessionTiming === 'object'
-    ? appPolicy.sessionTiming : {};
+  const configured =
+    appPolicy.sessionTiming && typeof appPolicy.sessionTiming === 'object'
+      ? appPolicy.sessionTiming
+      : {};
   const offset = Number(configured.clockStartOffsetMinutes);
   const required = Number(configured.requiredTeachingMinutes);
   const window = Number(configured.completionWindowMinutes);
   const windowStartOffset = Number(configured.completionWindowStartOffsetMinutes);
-  const configuredBands = appPolicy.payout && Array.isArray(appPolicy.payout.lateJoinBands)
-    ? appPolicy.payout.lateJoinBands : DEFAULT_BANDS;
+  const configuredBands =
+    appPolicy.payout && Array.isArray(appPolicy.payout.lateJoinBands)
+      ? appPolicy.payout.lateJoinBands
+      : DEFAULT_BANDS;
   const bands = configuredBands.length ? configuredBands : DEFAULT_BANDS;
   return {
     clockStartOffsetMinutes: Number.isFinite(offset) ? offset : DEFAULTS.clockStartOffsetMinutes,
-    requiredTeachingMinutes: Number.isFinite(required) && required > 0
-      ? required : DEFAULTS.requiredTeachingMinutes,
-    completionWindowMinutes: Number.isFinite(window) && window > 0
-      ? window : DEFAULTS.completionWindowMinutes,
+    requiredTeachingMinutes:
+      Number.isFinite(required) && required > 0 ? required : DEFAULTS.requiredTeachingMinutes,
+    completionWindowMinutes:
+      Number.isFinite(window) && window > 0 ? window : DEFAULTS.completionWindowMinutes,
     completionWindowStartOffsetMinutes: Number.isFinite(windowStartOffset)
-      ? windowStartOffset : DEFAULTS.completionWindowStartOffsetMinutes,
+      ? windowStartOffset
+      : DEFAULTS.completionWindowStartOffsetMinutes,
     lifetime: {
-      regular: lifetimeValues(configured.lifetime && configured.lifetime.regular, DEFAULT_LIFETIME.regular),
-      demo: lifetimeValues(configured.lifetime && configured.lifetime.demo, DEFAULT_LIFETIME.demo)
+      regular: lifetimeValues(
+        configured.lifetime && configured.lifetime.regular,
+        DEFAULT_LIFETIME.regular
+      ),
+      demo: lifetimeValues(configured.lifetime && configured.lifetime.demo, DEFAULT_LIFETIME.demo),
     },
-    bands: bands
+    bands: bands,
   };
 }
 
@@ -109,8 +153,46 @@ function isDemoSession(session) {
    the cue and the serializer never disagree about the source of truth. */
 function presenceFrom(snapshot) {
   if (!snapshot || typeof snapshot !== 'object') return {};
-  return snapshot.presence && typeof snapshot.presence === 'object'
-    ? snapshot.presence : snapshot;
+  return snapshot.presence && typeof snapshot.presence === 'object' ? snapshot.presence : snapshot;
+}
+
+/* Topic checks are the trainer-owned planner sign-offs. A correct child answer
+   marks the current check complete, and the trainer can also sign a check off
+   explicitly; only the persisted planner rows count here. A session with no
+   checks is legacy and keeps the time-based rules. */
+function topicChecksFromItems(items, source) {
+  const rows = (Array.isArray(items) ? items : []).filter(Boolean);
+  let completed = 0;
+  rows.forEach(function (item) {
+    if (item.isCompleted === true || item.is_completed === true || item.done === true) {
+      completed += 1;
+    }
+  });
+  return {
+    total: rows.length,
+    completed: completed,
+    complete: rows.length > 0 && completed === rows.length,
+    source: source || 'planner_items',
+  };
+}
+
+function topicChecksFrom(session) {
+  const presence = presenceFrom(session);
+  const stored = presence.topicChecks || (session && session.topicChecks);
+  if (!stored || typeof stored !== 'object') {
+    return { total: 0, completed: 0, complete: false, source: 'none' };
+  }
+  const total = Number(stored.total);
+  const completed = Number(stored.completed);
+  if (!Number.isFinite(total) || !Number.isFinite(completed)) {
+    return { total: 0, completed: 0, complete: false, source: 'none' };
+  }
+  return {
+    total: total,
+    completed: completed,
+    complete: total > 0 && (stored.complete === true || completed >= total),
+    source: stored.source || 'planner_items',
+  };
 }
 
 function nonNegativeSeconds(value) {
@@ -124,13 +206,11 @@ function policyMinute(key, fallback) {
 }
 
 function participantFor(presence, role) {
-  return presence.participants && presence.participants[role]
-    ? presence.participants[role] : null;
+  return presence.participants && presence.participants[role] ? presence.participants[role] : null;
 }
 
 function studentJoinedInPresence(presence) {
-  if (presence.payoutRequirement &&
-      typeof presence.payoutRequirement.studentJoined === 'boolean') {
+  if (presence.payoutRequirement && typeof presence.payoutRequirement.studentJoined === 'boolean') {
     return presence.payoutRequirement.studentJoined;
   }
   const student = participantFor(presence, 'student');
@@ -148,7 +228,9 @@ function studentStillPresentIn(presence) {
 function countedSecondsFor(presence, role, keys) {
   const participant = participantFor(presence, role);
   const sources = [participant && participant.countedSeconds];
-  keys.forEach(function (key) { sources.push(presence[key]); });
+  keys.forEach(function (key) {
+    sources.push(presence[key]);
+  });
   for (let index = 0; index < sources.length; index += 1) {
     const seconds = nonNegativeSeconds(sources[index]);
     if (seconds !== null) return seconds;
@@ -157,19 +239,25 @@ function countedSecondsFor(presence, role, keys) {
 }
 
 function studentCountedSecondsFrom(presence) {
-  return countedSecondsFor(presence, 'student',
-    ['studentCountedSeconds', 'studentActiveSecondsInWindow']);
+  return countedSecondsFor(presence, 'student', [
+    'studentCountedSeconds',
+    'studentActiveSecondsInWindow',
+  ]);
 }
 
 function trainerCountedSecondsFrom(presence) {
-  return countedSecondsFor(presence, 'trainer',
-    ['trainerCountedSeconds', 'trainerActiveSecondsInWindow']);
+  return countedSecondsFor(presence, 'trainer', [
+    'trainerCountedSeconds',
+    'trainerActiveSecondsInWindow',
+  ]);
 }
 
 function studentPayGateMetFor(presence) {
   if (typeof presence.studentPayGateMet === 'boolean') return presence.studentPayGateMet;
-  if (presence.payoutRequirement &&
-      typeof presence.payoutRequirement.studentPayGateMet === 'boolean') {
+  if (
+    presence.payoutRequirement &&
+    typeof presence.payoutRequirement.studentPayGateMet === 'boolean'
+  ) {
     return presence.payoutRequirement.studentPayGateMet;
   }
   if (!studentJoinedInPresence(presence)) return true;
@@ -177,8 +265,8 @@ function studentPayGateMetFor(presence) {
      neither count field is available. A finalized payoutEligible:true is the
      legacy snapshot's positive gate evidence. */
   const counted = nonNegativeSeconds(presence.studentCountedSeconds);
-  const candidate = counted === null
-    ? nonNegativeSeconds(presence.studentActiveSecondsInWindow) : counted;
+  const candidate =
+    counted === null ? nonNegativeSeconds(presence.studentActiveSecondsInWindow) : counted;
   if (candidate !== null) {
     return candidate >= policyMinute('studentMinPayGateMinutes', 35) * 60;
   }
@@ -186,7 +274,9 @@ function studentPayGateMetFor(presence) {
 }
 
 function gateFineSessions() {
-  const configured = appPolicy.payout && appPolicy.payout.studentPayGateFine &&
+  const configured =
+    appPolicy.payout &&
+    appPolicy.payout.studentPayGateFine &&
     Number(appPolicy.payout.studentPayGateFine.fineSessions);
   return Number.isFinite(configured) && configured >= 0 ? configured : 1;
 }
@@ -206,7 +296,7 @@ function minimumQuota(snapshot) {
     trainerRequiredSeconds: 0,
     trainerCountedSeconds: trainerCountedSeconds,
     reached: false,
-    cueSeconds: 300
+    cueSeconds: 300,
   };
 
   if (childJoined) {
@@ -218,7 +308,8 @@ function minimumQuota(snapshot) {
     quota.childRequiredSeconds = childRequiredSeconds;
     quota.childCountedSeconds = childCountedSeconds;
     quota.trainerRequiredSeconds = trainerRequiredSeconds;
-    quota.reached = childCountedSeconds >= childRequiredSeconds &&
+    quota.reached =
+      childCountedSeconds >= childRequiredSeconds &&
       trainerCountedSeconds >= trainerRequiredSeconds;
   } else {
     quota.trainerRequiredSeconds = policyMinute('trainerMinPresentMinutes', 15) * 60;
@@ -248,8 +339,12 @@ function signedClock(seconds) {
   const absolute = Math.abs(Math.floor(seconds));
   const minutes = Math.floor(absolute / 60);
   const remainder = absolute % 60;
-  return (negative ? '-' : '') + String(minutes).padStart(2, '0') + ':' +
-    String(remainder).padStart(2, '0');
+  return (
+    (negative ? '-' : '') +
+    String(minutes).padStart(2, '0') +
+    ':' +
+    String(remainder).padStart(2, '0')
+  );
 }
 
 /* The clock is trainer-gated. A trainer who is present before the -01:00 mark
@@ -284,7 +379,7 @@ function clock(session, now, trainerJoinedAt, options) {
       timerSeconds: null,
       timerRunning: false,
       windowEndsAt: null,
-      requiredTeachingMinutes: lifetime.requiredTeachingMinutes
+      requiredTeachingMinutes: lifetime.requiredTeachingMinutes,
     };
   }
 
@@ -295,16 +390,14 @@ function clock(session, now, trainerJoinedAt, options) {
   /* An early trainer sees -01:00 at the one-minute mark and 00:00 at the
      allotted start. A trainer who arrives later starts at 00:00 on join. */
   const earlyAnchor = clockStart !== null && clockStart === threshold;
-  const displayAnchor = clockStart === null ? null : (earlyAnchor ? start : clockStart);
-  const offsetSeconds = displayAnchor === null
-    ? null : Math.floor((asOf - displayAnchor) / 1000);
-  const elapsedSeconds = clockStart === null
-    ? null : Math.floor((asOf - clockStart) / 1000);
+  const displayAnchor = clockStart === null ? null : earlyAnchor ? start : clockStart;
+  const offsetSeconds = displayAnchor === null ? null : Math.floor((asOf - displayAnchor) / 1000);
+  const elapsedSeconds = clockStart === null ? null : Math.floor((asOf - clockStart) / 1000);
   /* The class clock shown to the room starts at the scheduled time for an early
      trainer and at the verified join time for a late one. Warning and close are
      measured on that same clock so the five-minute countdown is honest. */
-  const lifetimeElapsed = displayAnchor === null
-    ? null : Math.max(0, Math.floor((asOf - displayAnchor) / 1000));
+  const lifetimeElapsed =
+    displayAnchor === null ? null : Math.max(0, Math.floor((asOf - displayAnchor) / 1000));
   const warningAtSeconds = lifetime.warningAtMinutes * 60;
   const closeAtSeconds = lifetime.closeAtMinutes * 60;
   /* The visible teaching clock is the reconnect-safe active total inside the
@@ -313,7 +406,8 @@ function clock(session, now, trainerJoinedAt, options) {
      same total. `display` above keeps the separate -01:00 room countdown. */
   const opts = options || {};
   const activeSeconds = Number.isFinite(Number(opts.trainerActiveSeconds))
-    ? Number(opts.trainerActiveSeconds) : null;
+    ? Number(opts.trainerActiveSeconds)
+    : null;
   const timerSeconds = activeSeconds === null ? null : Math.max(0, Math.floor(activeSeconds));
 
   return {
@@ -343,9 +437,12 @@ function clock(session, now, trainerJoinedAt, options) {
     timerRunning: opts.timerRunning === true && timerSeconds !== null,
     timerDisplay: timerSeconds === null ? '-00:00' : signedClock(timerSeconds),
     windowStartsAt: completionWindowStart(session)
-      ? new Date(completionWindowStart(session)).toISOString() : null,
-    windowEndsAt: completionWindowEnd(session) ? new Date(completionWindowEnd(session)).toISOString() : null,
-    requiredTeachingMinutes: lifetime.requiredTeachingMinutes
+      ? new Date(completionWindowStart(session)).toISOString()
+      : null,
+    windowEndsAt: completionWindowEnd(session)
+      ? new Date(completionWindowEnd(session)).toISOString()
+      : null,
+    requiredTeachingMinutes: lifetime.requiredTeachingMinutes,
   };
 }
 
@@ -360,18 +457,21 @@ function lateJoin(session, joinedAt) {
       band: 'NO_JOIN_TIME',
       label: 'No join time recorded',
       fine: 0,
-      code: 'NO_JOIN_TIME'
+      code: 'NO_JOIN_TIME',
     };
   }
   const lateMinutes = Math.max(0, (joined - start) / MINUTE_MS);
   /* Demo and regular classes share the same late bands and fine policy. */
   const bands = config.bands;
-  const band = bands.find(function (entry) {
-    const from = Number(entry.fromMinutes) || 0;
-    const to = entry.toMinutes === null || entry.toMinutes === undefined
-      ? Infinity : Number(entry.toMinutes);
-    return lateMinutes >= from && lateMinutes < to;
-  }) || bands[bands.length - 1];
+  const band =
+    bands.find(function (entry) {
+      const from = Number(entry.fromMinutes) || 0;
+      const to =
+        entry.toMinutes === null || entry.toMinutes === undefined
+          ? Infinity
+          : Number(entry.toMinutes);
+      return lateMinutes >= from && lateMinutes < to;
+    }) || bands[bands.length - 1];
   const fineSessions = Number.isFinite(Number(band.fineSessions)) ? Number(band.fineSessions) : 0;
   return {
     lateMinutes: Math.floor(lateMinutes * 100) / 100,
@@ -380,7 +480,7 @@ function lateJoin(session, joinedAt) {
     label: band.label,
     fine: fineSessions,
     fineSessions: fineSessions,
-    code: band.code
+    code: band.code,
   };
 }
 
@@ -401,9 +501,13 @@ function completionWindowEnd(session) {
 
 function evaluateCompletion(session, activeSeconds, requiredOverride) {
   const lifetime = lifetimeFor(session);
-  const requiredMinutes = Number.isFinite(Number(requiredOverride))
-    && Number(requiredOverride) > 0 ? Number(requiredOverride) : lifetime.requiredTeachingMinutes;
-  const seconds = Number.isFinite(Number(activeSeconds)) ? Math.max(0, Number(activeSeconds)) : null;
+  const requiredMinutes =
+    Number.isFinite(Number(requiredOverride)) && Number(requiredOverride) > 0
+      ? Number(requiredOverride)
+      : lifetime.requiredTeachingMinutes;
+  const seconds = Number.isFinite(Number(activeSeconds))
+    ? Math.max(0, Number(activeSeconds))
+    : null;
   const windowStart = completionWindowStart(session);
   const end = completionWindowEnd(session);
   if (seconds === null) {
@@ -416,7 +520,7 @@ function evaluateCompletion(session, activeSeconds, requiredOverride) {
       windowEndsAt: end ? new Date(end).toISOString() : null,
       completed: null,
       factor: 1,
-      code: 'NO_WINDOW_DATA'
+      code: 'NO_WINDOW_DATA',
     };
   }
   const completed = seconds >= requiredMinutes * 60;
@@ -429,7 +533,7 @@ function evaluateCompletion(session, activeSeconds, requiredOverride) {
     windowEndsAt: end ? new Date(end).toISOString() : null,
     completed: completed,
     factor: completed ? 1 : 0,
-    code: completed ? 'COMPLETED_IN_WINDOW' : 'REQUIRED_MINUTES_NOT_MET'
+    code: completed ? 'COMPLETED_IN_WINDOW' : 'REQUIRED_MINUTES_NOT_MET',
   };
 }
 
@@ -448,7 +552,8 @@ function evaluateStretch(session) {
   const startAfter = lifetime.warningAtMinutes;
   const maxMinutes = lifetime.closeAtMinutes;
   const perMinute = Number.isFinite(Number(configured.perMinuteInr))
-    ? Number(configured.perMinuteInr) : 5;
+    ? Number(configured.perMinuteInr)
+    : 5;
   const currency = configured.currency || 'INR';
   const studentPresent = studentStillInSession(session);
   const studentPayGateMet = studentPayGateMetFor(presence);
@@ -463,7 +568,7 @@ function evaluateStretch(session) {
     studentPayGateMet: studentPayGateMet,
     studentCountedSeconds: studentCountedSeconds,
     studentRequiredSeconds: policyMinute('studentMinPayGateMinutes', 35) * 60,
-    code: 'NO_STRETCH_DATA'
+    code: 'NO_STRETCH_DATA',
   };
 
   if (activeSeconds === null) return result;
@@ -496,58 +601,94 @@ function evaluatePayoutTiming(session) {
   const studentCountedSeconds = studentCountedSecondsFrom(presence);
   const studentPayGateMet = studentJoined ? studentPayGateMetFor(presence) : true;
   const late = lateJoin(session, joinedAt);
+  const topicChecks = topicChecksFrom(session);
   const timingDetails = {
     joinedAt: joinedAt,
     studentJoined: studentJoined,
     studentPayGateMet: studentPayGateMet,
     studentRequiredMinutes: gateMinutes,
     studentCountedSeconds: studentCountedSeconds,
-    lateApplied: studentJoined,
+    lateApplied: studentJoined && !topicChecks.complete,
     fineBasis: null,
-    late: late
+    late: late,
+    topicChecks: topicChecks,
   };
+  const lifetime = lifetimeFor(session);
+  const requiredMinutes =
+    presence.payoutRequirement && presence.payoutRequirement.requiredTrainerMinutes
+      ? Number(presence.payoutRequirement.requiredTrainerMinutes)
+      : studentJoined
+        ? lifetime.requiredTeachingMinutes
+        : policyMinute('trainerMinPresentMinutes', 15);
+  const completion = evaluateCompletion(session, activeSeconds, requiredMinutes);
 
-  if (!hasTiming) {
-    return Object.assign({
-      factor: 1,
-      fine: 0,
-      fineSessions: 0,
-      code: 'LEGACY_NO_TIMING_DATA',
-      completion: evaluateCompletion(session, null)
-    }, timingDetails);
+  /* All planned topic checks signed off is an explicit, server-owned proof that
+     the lesson was delivered. Timing bands, the child gate and the teaching
+     minute gate are waived: the trainer may end the class immediately and still
+     receives full session pay, with no late or gate fine. */
+  if (topicChecks.complete) {
+    return Object.assign(
+      {
+        factor: 1,
+        fine: 0,
+        fineSessions: 0,
+        fineBasis: null,
+        code: 'TOPIC_CHECKS_COMPLETE',
+        completion: Object.assign({}, completion, {
+          waived: true,
+          factor: 1,
+          code: 'TOPIC_CHECKS_COMPLETE',
+        }),
+      },
+      timingDetails
+    );
   }
 
-  const lifetime = lifetimeFor(session);
-  const requiredMinutes = presence.payoutRequirement && presence.payoutRequirement.requiredTrainerMinutes
-    ? Number(presence.payoutRequirement.requiredTrainerMinutes)
-    : (studentJoined ? lifetime.requiredTeachingMinutes
-      : policyMinute('trainerMinPresentMinutes', 15));
+  if (!hasTiming) {
+    return Object.assign(
+      {
+        factor: 1,
+        fine: 0,
+        fineSessions: 0,
+        code: 'LEGACY_NO_TIMING_DATA',
+        completion: evaluateCompletion(session, null),
+      },
+      timingDetails
+    );
+  }
+
   /* Lateness only scales pay and its band fine when the child gate is met. A
      failed child gate carries the single gate fine instead; the late fine is
      suppressed so payoutService never double-fines the same row. */
   const lateFactor = studentJoined ? late.factor : 1;
   const lateFine = studentJoined ? late.fine : 0;
   const lateFineSessions = studentJoined ? late.fineSessions : 0;
-  const completion = evaluateCompletion(session, activeSeconds, requiredMinutes);
   const gateFine = gateFineSessions();
   const fine = studentPayGateMet ? lateFine : gateFine;
   const fineSessions = studentPayGateMet ? lateFineSessions : gateFine;
   const fineBasis = !studentPayGateMet
     ? 'student_pay_gate_one_session_pay'
-    : (fine > 0 ? 'late_join_one_session_pay' : null);
+    : fine > 0
+      ? 'late_join_one_session_pay'
+      : null;
   const code = !studentPayGateMet
     ? 'STUDENT_PAY_GATE_NOT_MET'
-    : (completion.code === 'REQUIRED_MINUTES_NOT_MET'
+    : completion.code === 'REQUIRED_MINUTES_NOT_MET'
       ? 'REQUIRED_MINUTES_NOT_MET'
-      : (studentJoined ? late.code : 'TRAINER_ONLY_MINUTES_MET'));
-  return Object.assign({
-    factor: studentPayGateMet ? lateFactor * completion.factor : 0,
-    fine: fine,
-    fineSessions: fineSessions,
-    fineBasis: fineBasis,
-    code: code,
-    completion: completion
-  }, timingDetails);
+      : studentJoined
+        ? late.code
+        : 'TRAINER_ONLY_MINUTES_MET';
+  return Object.assign(
+    {
+      factor: studentPayGateMet ? lateFactor * completion.factor : 0,
+      fine: fine,
+      fineSessions: fineSessions,
+      fineBasis: fineBasis,
+      code: code,
+      completion: completion,
+    },
+    timingDetails
+  );
 }
 
 module.exports = {
@@ -563,6 +704,8 @@ module.exports = {
   completionWindowEnd,
   evaluateCompletion,
   minimumQuota,
+  topicChecksFromItems,
+  topicChecksFrom,
   evaluateStretch,
-  evaluatePayoutTiming
+  evaluatePayoutTiming,
 };

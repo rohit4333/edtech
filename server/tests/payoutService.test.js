@@ -384,6 +384,63 @@ assert.strictEqual(shortResult.amount.breakdown.fines, 350);
 assert.strictEqual(shortResult.amount.value, 2000);
 assert.strictEqual(shortResult.fines.entries[0].basis, 'trainer_short_presence_one_session_pay');
 
+/* Upgraded completion rule: every signed-off topic check waives time, late-join
+   and child-gate rules. A trainer may end early and still gets full pay with no
+   short-presence or student-gate fine. */
+const checksStart = '2026-11-17T10:00:00.000Z';
+const signedChecks = { total: 3, completed: 3, complete: true, source: 'planner_items' };
+const checksCompleteSessions = [
+  {
+    id: 'checks_short_trainer',
+    trainerId: 't7',
+    scheduledAt: checksStart,
+    startedAt: checksStart,
+    status: 'ended',
+    presence: {
+      trainerJoinedAt: checksStart,
+      trainerActiveSecondsInWindow: 5 * 60,
+      trainerCountedSeconds: 5 * 60,
+      payoutEligible: true,
+      topicChecks: signedChecks,
+      topicChecksComplete: true,
+    },
+  },
+  {
+    id: 'checks_child_gate_under',
+    trainerId: 't7',
+    scheduledAt: checksStart,
+    startedAt: checksStart,
+    status: 'ended',
+    presence: {
+      trainerJoinedAt: '2026-11-17T10:09:00.000Z',
+      studentJoinedAt: checksStart,
+      studentCountedSeconds: 5 * 60,
+      studentActiveSecondsInWindow: 5 * 60,
+      trainerActiveSecondsInWindow: 5 * 60,
+      trainerCountedSeconds: 5 * 60,
+      payoutEligible: true,
+      topicChecks: signedChecks,
+      topicChecksComplete: true,
+    },
+  },
+];
+const checksResult = payout.buildPayout(
+  { id: 't7', name: 'G', role: 'trainer', payPerSession: 350, attendanceBonusStreak: 0 },
+  checksCompleteSessions,
+  '2026-11',
+  policy,
+  { trainers: [], allSessions: [], attendance: [] }
+);
+assert.strictEqual(checksResult.amount.breakdown.basePay, 700);
+assert.strictEqual(checksResult.amount.breakdown.fines, 0);
+assert.strictEqual(checksResult.amount.value, 2700);
+assert.strictEqual(checksResult.fines.entries.length, 0);
+checksResult.sessionTiming.sessions.forEach(function (row) {
+  assert.strictEqual(row.factor, 1);
+  assert.strictEqual(row.fine, 0);
+  assert.strictEqual(row.topicChecksComplete, true);
+});
+
 /* Founder's Gratitude Gift: a protected, statement-level credit that is not
    prorated, not per-session and never revoked by session outcomes. */
 const gratitude = policy.payout.founderGratitude;

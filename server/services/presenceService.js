@@ -7,7 +7,9 @@
 
    Confirmed payout rule: the trainer is paid only after being actively present
    for at least 15 minutes. Student attendance is tracked separately; a student
-   who does not join does not cancel the trainer's payout.
+   who does not join does not cancel the trainer's payout. When every planner
+   topic check is signed off, the lesson is complete and those timing gates are
+   waived, so ending early still earns full pay.
    ========================================================================== */
 
 const db = require('../db');
@@ -24,16 +26,21 @@ function rules() {
     learningWindowSeconds: Number(configured.learningEventWindowSeconds) || 60,
     graceMinutes: Number(configured.graceMinutes) || 10,
     trainerMinPresentMinutes: Number.isFinite(Number(configured.trainerMinPresentMinutes))
-      ? Number(configured.trainerMinPresentMinutes) : 15,
+      ? Number(configured.trainerMinPresentMinutes)
+      : 15,
     trainerMinPresentWithStudentMinutes: Number.isFinite(
       Number(configured.trainerMinPresentWithStudentMinutes)
-    ) ? Number(configured.trainerMinPresentWithStudentMinutes) : 50,
+    )
+      ? Number(configured.trainerMinPresentWithStudentMinutes)
+      : 50,
     studentMinPresentMinutes: Number.isFinite(Number(configured.studentMinPresentMinutes))
-      ? Number(configured.studentMinPresentMinutes) : 15,
+      ? Number(configured.studentMinPresentMinutes)
+      : 15,
     studentMinPayGateMinutes: Number.isFinite(Number(configured.studentMinPayGateMinutes))
-      ? Number(configured.studentMinPayGateMinutes) : 35,
+      ? Number(configured.studentMinPayGateMinutes)
+      : 35,
     learningEventsForPresent: Number(configured.learningEventsForPresent) || 3,
-    trainerPayRequiresPresence: configured.trainerPayRequiresPresence !== false
+    trainerPayRequiresPresence: configured.trainerPayRequiresPresence !== false,
   };
 }
 
@@ -45,7 +52,7 @@ function fail(code, message, status) {
 }
 
 function sessionStart(session) {
-  const value = new Date((session && (session.scheduledAt || session.startsAt || session.startedAt)));
+  const value = new Date(session && (session.scheduledAt || session.startsAt || session.startedAt));
   return value && !Number.isNaN(value.getTime()) ? value.getTime() : null;
 }
 
@@ -73,11 +80,13 @@ function roleForUid(session, uid) {
 }
 
 async function eventsFor(sessionId, role) {
-  return (await db.listPresenceEvents(sessionId)).filter(function (event) {
-    return !role || event.role === role;
-  }).sort(function (a, b) {
-    return new Date(a.at) - new Date(b.at);
-  });
+  return (await db.listPresenceEvents(sessionId))
+    .filter(function (event) {
+      return !role || event.role === role;
+    })
+    .sort(function (a, b) {
+      return new Date(a.at) - new Date(b.at);
+    });
 }
 
 async function lastHeartbeat(sessionId, role) {
@@ -96,9 +105,7 @@ async function heartbeat(user, session, body, now) {
   const previous = await lastHeartbeat(session.id, role);
   const cumulative = Number(input.learningEvents);
   const previousCumulative = previous ? Number(previous.cumulativeLearningEvents) || 0 : 0;
-  const delta = Number.isFinite(cumulative)
-    ? Math.max(0, cumulative - previousCumulative)
-    : 0;
+  const delta = Number.isFinite(cumulative) ? Math.max(0, cumulative - previousCumulative) : 0;
   const at = now ? new Date(now).toISOString() : new Date().toISOString();
   const uid = Number(input.participantUid);
   const event = {
@@ -108,20 +115,19 @@ async function heartbeat(user, session, body, now) {
     kind: 'heartbeat',
     active: input.active !== false,
     learningEvents: delta,
-    cumulativeLearningEvents: Number.isFinite(cumulative)
-      ? cumulative : previousCumulative,
+    cumulativeLearningEvents: Number.isFinite(cumulative) ? cumulative : previousCumulative,
     participantUid: Number.isFinite(uid) ? uid : null,
     leaving: input.leaving === true,
-    at: at
+    at: at,
   };
   return db.insertPresenceEvent(event);
 }
 
 const LIVEKIT_KINDS = {
   'user-joined': 'join',
-  'join': 'join',
+  join: 'join',
   'user-left': 'leave',
-  'leave': 'leave'
+  leave: 'leave',
 };
 
 async function livekitEvent(session, payload, now) {
@@ -131,16 +137,19 @@ async function livekitEvent(session, payload, now) {
   if (!role || !kind) return null;
 
   const timestamp = Number(input.timestamp);
-  const at = Number.isFinite(timestamp) && timestamp > 0
-    ? new Date(timestamp > 1e12 ? timestamp : timestamp * 1000).toISOString()
-    : (now ? new Date(now).toISOString() : new Date().toISOString());
+  const at =
+    Number.isFinite(timestamp) && timestamp > 0
+      ? new Date(timestamp > 1e12 ? timestamp : timestamp * 1000).toISOString()
+      : now
+        ? new Date(now).toISOString()
+        : new Date().toISOString();
 
   return db.insertPresenceEvent({
     sessionId: session.id,
     userId: role === 'trainer' ? session.trainerId : session.studentId,
     role: role,
     kind: 'livekit_' + kind,
-    at: at
+    at: at,
   });
 }
 
@@ -167,7 +176,9 @@ function secondsInWindow(intervals, start, end) {
 
 function participantState(session, role, events, asOf, config) {
   const userId = role === 'trainer' ? session.trainerId : session.studentId;
-  const roleEvents = events.filter(function (event) { return event.role === role; });
+  const roleEvents = events.filter(function (event) {
+    return event.role === role;
+  });
   const start = sessionStart(session);
   const graceEnd = start === null ? null : start + config.graceMinutes * MINUTE_MS;
   const idleMs = config.idleSeconds * 1000;
@@ -195,7 +206,8 @@ function participantState(session, role, events, asOf, config) {
          kept for lateness, but the running timer resumes from counted time. */
       leftAt = null;
     } else if (event.kind === 'livekit_leave') {
-      if (livekitJoinedAt !== null) livekitIntervals.push([livekitJoinedAt, Math.max(at, livekitJoinedAt)]);
+      if (livekitJoinedAt !== null)
+        livekitIntervals.push([livekitJoinedAt, Math.max(at, livekitJoinedAt)]);
       livekitJoinedAt = null;
       leftAt = leftAt === null ? at : Math.max(leftAt, at);
       lastActiveAt = null;
@@ -246,8 +258,8 @@ function participantState(session, role, events, asOf, config) {
   else if (lastActiveAt === null) state = 'joined';
   else state = 'active';
 
-  const requiredMinutes = role === 'trainer'
-    ? config.trainerMinPresentMinutes : config.studentMinPresentMinutes;
+  const requiredMinutes =
+    role === 'trainer' ? config.trainerMinPresentMinutes : config.studentMinPresentMinutes;
   /* Attendance uses the same summed, reconnect-safe window as pay. A session
      without a scheduled time keeps the lifetime-active fallback. */
   const countedSeconds = windowStart === null ? activeSeconds : activeSecondsInWindow;
@@ -258,8 +270,11 @@ function participantState(session, role, events, asOf, config) {
   let attendance = null;
   if (session.status === 'leave') attendance = 'leave';
   else if (noShow || state === 'invited') attendance = 'absent';
-  else if (meetsMinimum ||
-    (learningEvents >= config.learningEventsForPresent && countedMinutes >= 10)) attendance = 'present';
+  else if (
+    meetsMinimum ||
+    (learningEvents >= config.learningEventsForPresent && countedMinutes >= 10)
+  )
+    attendance = 'present';
   else if (joinedLate) attendance = 'late';
   else attendance = 'absent';
 
@@ -280,7 +295,7 @@ function participantState(session, role, events, asOf, config) {
     requiredMinutes: requiredMinutes,
     meetsMinimum: meetsMinimum,
     joinedLate: joinedLate,
-    attendance: attendance
+    attendance: attendance,
   };
 }
 
@@ -288,26 +303,43 @@ async function compute(session, now) {
   const config = rules();
   const asOf = now ? new Date(now).getTime() : Date.now();
   const events = await eventsFor(session.id);
+  let plannerItems = [];
+  try {
+    const stored = await Promise.resolve(db.listPlannerItems(session.id));
+    if (Array.isArray(stored)) plannerItems = stored;
+  } catch (error) {
+    /* A read failure must not invent a pay waiver; the time rules stay in force. */
+    plannerItems = [];
+  }
+  const topicChecks = sessionTiming.topicChecksFromItems(plannerItems, 'planner_items');
   const trainer = participantState(session, 'trainer', events, asOf, config);
   const student = participantState(session, 'student', events, asOf, config);
 
-  const sessionOpen = ['leave', 'cancelled', 'canceled', 'no_show', 'noshow', 'no-show']
-    .indexOf(String(session.status || '').toLowerCase()) === -1;
+  const sessionOpen =
+    ['leave', 'cancelled', 'canceled', 'no_show', 'noshow', 'no-show'].indexOf(
+      String(session.status || '').toLowerCase()
+    ) === -1;
   /* Without a child, the trainer needs 15 counted minutes. With a child, both
      sides have a gate: the child needs 35 counted minutes to unlock trainer pay,
      and the trainer needs 50 active teaching minutes. Demos use the same gates. */
   const studentJoined = student.joinedAt !== null;
-  const studentStillPresent = student.joinedAt !== null && student.leftAt === null &&
+  const studentStillPresent =
+    student.joinedAt !== null &&
+    student.leftAt === null &&
     ['active', 'joined', 'idle'].indexOf(student.state) !== -1;
-  const studentPayGateMet = !studentJoined ||
-    student.countedSeconds >= config.studentMinPayGateMinutes * 60;
+  const studentPayGateMet =
+    !studentJoined || student.countedSeconds >= config.studentMinPayGateMinutes * 60;
   const lifetime = sessionTiming.lifetimeFor(session);
   const requiredTrainerMinutes = studentJoined
-    ? lifetime.requiredTeachingMinutes : config.trainerMinPresentMinutes;
+    ? lifetime.requiredTeachingMinutes
+    : config.trainerMinPresentMinutes;
   const trainerMeetsPayout = trainer.countedSeconds >= requiredTrainerMinutes * 60;
+  /* Signed-off topic checks are the new completion proof. They waive only the
+     time gates: a leave, cancellation or no-show still earns no payout. */
+  const payoutGateMet = topicChecks.complete || (studentPayGateMet && trainerMeetsPayout);
   const payoutEligible = config.trainerPayRequiresPresence
-    ? sessionOpen && studentPayGateMet && trainerMeetsPayout
-    : sessionOpen && studentPayGateMet;
+    ? sessionOpen && payoutGateMet
+    : sessionOpen && (topicChecks.complete || studentPayGateMet);
 
   return {
     sessionId: session.id,
@@ -334,6 +366,8 @@ async function compute(session, now) {
     studentPayGateMinutes: config.studentMinPayGateMinutes,
     studentCountedSeconds: student.countedSeconds,
     studentActiveSecondsInWindow: student.activeSecondsInWindow,
+    topicChecks: topicChecks,
+    topicChecksComplete: topicChecks.complete,
     payoutEligible: payoutEligible,
     payoutBlocked: !payoutEligible,
     payoutRequirement: {
@@ -341,17 +375,27 @@ async function compute(session, now) {
       studentPayGateMet: studentPayGateMet,
       studentRequiredMinutes: config.studentMinPayGateMinutes,
       requiredTrainerMinutes: requiredTrainerMinutes,
-      satisfied: trainerMeetsPayout,
-      source: 'presence_events'
+      satisfied: topicChecks.complete || trainerMeetsPayout,
+      topicChecks: topicChecks,
+      topicChecksComplete: topicChecks.complete,
+      source: topicChecks.complete ? 'topic_checks' : 'presence_events',
     },
     attendance: { trainer: trainer.attendance, student: student.attendance },
-    rule: studentJoined
-      ? 'When the child joins, they must be counted for at least ' +
-        config.studentMinPayGateMinutes + ' minutes and the trainer must complete ' +
-        requiredTrainerMinutes + ' active teaching minutes inside the first ' +
-        lifetime.completionWindowMinutes + ' minutes from the scheduled start.'
-      : 'When the child does not join, the trainer is paid after at least ' +
-        config.trainerMinPresentMinutes + ' active teaching minutes.'
+    rule: topicChecks.complete
+      ? 'All ' +
+        topicChecks.total +
+        ' topic checks are signed off, so timing gates are waived and full session pay is unlocked.'
+      : studentJoined
+        ? 'When the child joins, they must be counted for at least ' +
+          config.studentMinPayGateMinutes +
+          ' minutes and the trainer must complete ' +
+          requiredTrainerMinutes +
+          ' active teaching minutes inside the first ' +
+          lifetime.completionWindowMinutes +
+          ' minutes from the scheduled start.'
+        : 'When the child does not join, the trainer is paid after at least ' +
+          config.trainerMinPresentMinutes +
+          ' active teaching minutes.',
   };
 }
 
@@ -361,12 +405,14 @@ async function stateFor(session, user, now) {
   return {
     sessionId: session.id,
     viewerRole: role,
-    trainer: role === 'trainer' || role === null
-      ? snapshot.participants.trainer
-      : { state: snapshot.participants.trainer.state },
-    student: role === 'student'
-      ? snapshot.participants.student
-      : { state: snapshot.participants.student.state },
+    trainer:
+      role === 'trainer' || role === null
+        ? snapshot.participants.trainer
+        : { state: snapshot.participants.trainer.state },
+    student:
+      role === 'student'
+        ? snapshot.participants.student
+        : { state: snapshot.participants.student.state },
     trainerPresent: snapshot.trainerPresent,
     studentPresent: snapshot.studentPresent,
     /* A child only needs the safe handoff signal, never the trainer's exact
@@ -374,11 +420,11 @@ async function stateFor(session, user, now) {
     classroomOpen: snapshot.trainerJoinedAt !== null,
     trainerJoinedAt: role === 'trainer' || role === null ? snapshot.trainerJoinedAt : undefined,
     studentJoinedAt: snapshot.studentJoinedAt,
-    trainerActiveSecondsInWindow: role === 'trainer' || role === null
-      ? snapshot.trainerActiveSecondsInWindow : undefined,
+    trainerActiveSecondsInWindow:
+      role === 'trainer' || role === null ? snapshot.trainerActiveSecondsInWindow : undefined,
     payoutEligible: role === 'trainer' ? snapshot.payoutEligible : undefined,
     payoutRequirement: role === 'trainer' || role === null ? snapshot.payoutRequirement : undefined,
-    rules: rules()
+    rules: rules(),
   };
 }
 
@@ -402,10 +448,12 @@ async function finalize(session, now) {
       studentPayGateMet: snapshot.studentPayGateMet,
       studentCountedSeconds: snapshot.studentCountedSeconds,
       studentActiveSecondsInWindow: snapshot.studentActiveSecondsInWindow,
+      topicChecks: snapshot.topicChecks,
+      topicChecksComplete: snapshot.topicChecksComplete,
       payoutEligible: snapshot.payoutEligible,
       payoutRequirement: snapshot.payoutRequirement,
       computedAt: snapshot.computedAt,
-      source: 'presence_events'
+      source: 'presence_events',
     };
     return current;
   });
@@ -427,5 +475,5 @@ module.exports = {
   livekitEvent: livekitEvent,
   compute: compute,
   stateFor: stateFor,
-  finalize: finalize
+  finalize: finalize,
 };

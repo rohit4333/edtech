@@ -217,6 +217,15 @@ function main() {
     'reward rows keep the compact mono ledger style'
   );
 
+  /* ---------- topic-check pay waiver copy ---------- */
+  present(app, /All topic checks signed/, 'the pay deck names the signed-check state');
+  present(
+    app,
+    /you may end the class now and keep full session pay/,
+    'a fully signed plan tells the trainer that ending early keeps full pay'
+  );
+  present(app, /topicChecksComplete/, 'the pay deck reads the server-owned topic-check gate');
+
   /* ---------- privacy and safety invariants ---------- */
   [
     ['trainer/index.html', htmlRaw],

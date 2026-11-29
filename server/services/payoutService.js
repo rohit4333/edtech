@@ -103,7 +103,13 @@ function isBillable(session) {
   if (isNoShow(session)) return false;
   /* Automated presence gate: a trainer present under 15 minutes earns no pay,
      even if the session record was closed as "ended". */
-  if (session && session.presence && session.presence.payoutEligible === false) return false;
+  if (
+    session &&
+    session.presence &&
+    session.presence.payoutEligible === false &&
+    !sessionTiming.topicChecksFrom(session).complete
+  )
+    return false;
   return BILLABLE_STATUSES.indexOf(String((session && session.status) || '').toLowerCase()) !== -1;
 }
 
@@ -685,6 +691,7 @@ function buildPayout(user, sessions, period, policy, context) {
     .filter(function (session) {
       const presence = session && session.presence;
       if (!presence || presence.payoutEligible !== false || studentJoinedIn(session)) return false;
+      if (sessionTiming.topicChecksFrom(session).complete) return false;
       if (
         attendancePolicy.isMutualLeave(session, policy) ||
         attendancePolicy.isLateTrainerCancellation(session, policy)
@@ -720,6 +727,7 @@ function buildPayout(user, sessions, period, policy, context) {
     .filter(function (session) {
       const presence = session && session.presence;
       if (!presence || !studentJoinedIn(session)) return false;
+      if (sessionTiming.topicChecksFrom(session).complete) return false;
       if (
         isNoShow(session) ||
         attendancePolicy.isMutualLeave(session, policy) ||
@@ -845,6 +853,7 @@ function buildPayout(user, sessions, period, policy, context) {
         'Calculated from completed sessions, shared late-join pay bands, 50 minutes within 55, 5 INR per full extra minute up to 55, attendance, MVT rank, 30% pay for unutilised committed slot hours and one session-pay per late trainer cancellation. Demos and regular classes share the same rate, duration, stretch and fine policy. With a child, pay unlocks only after 35 counted child minutes and 50 counted trainer minutes; under 35 child minutes there is no pay and exactly one session-pay is charged, with the late fine suppressed to prevent a double fine. Without a child, the trainer needs 15 counted minutes; below that there is no pay and one session-pay is charged. Mutual leave, no-shows and late trainer cancellations are not double-fined. ' +
         founderGratitudeNote +
         founderPenaltyNote +
+        ' When every trainer-owned planner topic check is signed off, timing, late-join and pay-gate rules are waived: the trainer may end early, keeps full session pay and owes no fine.' +
         ' Fixed ₹500 continuity reward at the start of every 9th/17th/… consecutive session with the same child.',
     },
     bonuses: {
@@ -919,6 +928,8 @@ function buildPayout(user, sessions, period, policy, context) {
           studentRequiredMinutes: row.timing.studentRequiredMinutes,
           studentCountedSeconds: row.timing.studentCountedSeconds,
           completionCode: row.timing.completion.code,
+          topicChecksComplete: row.timing.topicChecks.complete,
+          topicChecks: row.timing.topicChecks,
         };
       }),
     },

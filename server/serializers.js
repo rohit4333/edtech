@@ -625,7 +625,9 @@ async function toSessionState(session, user) {
       trainerGateMet: minimumQuota.trainerCountedSeconds >= minimumQuota.trainerRequiredSeconds,
       trainerOnlyMinutes:
         (appPolicy.presence && Number(appPolicy.presence.trainerMinPresentMinutes)) || 15,
-      source: 'presence_events',
+      topicChecks: presenceSnapshot.topicChecks,
+      topicChecksComplete: presenceSnapshot.topicChecksComplete === true,
+      source: presenceSnapshot.topicChecksComplete ? 'topic_checks' : 'presence_events',
     };
   }
   return state;
