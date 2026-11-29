@@ -55,7 +55,11 @@ no runner-based live apply occurred during the recorded checks. `0009` is the
 exception: after review it was applied and then hardened on the linked Supabase
 project on 2026-11-26 through the Supabase MCP as three named migrations,
 `0009_recordings_bucket`, `0009_recordings_storage_policy` and
-`0009_recordings_storage_security_definer`.
+`0009_recordings_storage_security_definer`. `0013` is the second exception: on
+2026-11-29 the founder ran the reviewed SQL in the Supabase dashboard SQL editor.
+The private `profile-images` bucket was verified through the Storage API
+(`public: false`) and the owner-only `SELECT` policy was created by that SQL. It
+was not applied by the runner.
 
 v4.0.0 dry-run context [U+2026-11-26]: `node server/migrate.js --dry-run` returned
 `EXITCODE=0` and listed the same seven ordered files (`0001`, `0002`, `0003`,
@@ -65,9 +69,10 @@ v4.0.0 dry-run context [U+2026-11-26]: `node server/migrate.js --dry-run` return
 omitting `0008`) was fixed by the v3.1.0 documentation pass and is recorded, not
 re-applied. [src: E2E_TEST_LOG.md:78]; [src: TPFF_BLOCKERS.md:15,32]
 
-**No runner-based live migration has been applied.** `0010`, `0011`, `0012` and
-the new `0013` remain review-only after the recorded `0009` MCP application.
-Review the SQL above, including the planner-agent role check and suggestion
-collection in `0011`, the LiveKit-only presence relabel in `0012` and the
-private profile-picture bucket in `0013`, before setting the confirmation
-variable.
+**No runner-based live migration has been applied.** `0010`, `0011` and `0012`
+remain review-only after the recorded `0009` MCP application. `0013` was applied
+manually in the Supabase SQL editor on 2026-11-29 and verified private through
+the Storage API; no runner applied it and no other pending file was touched.
+Review the remaining SQL above, including the planner-agent role check and
+suggestion collection in `0011` and the LiveKit-only presence relabel in `0012`,
+before setting the confirmation variable.
