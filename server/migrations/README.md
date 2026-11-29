@@ -20,6 +20,7 @@ plan.
 | `0011_planner_agent.sql`              | Adds the staff-only `planner_agent` role to the normalized `users` role check where that relation exists. Documents the service-only `planner_agent_suggestion` collection in `public.mathify_records`: the agent proposes changes to founder-authored plans but cannot replace them. Live auth reads the record store, not the browser table; no anon/authenticated Data API grants. |
 | `0012_livekit_only_presence.sql`      | Renames persisted Agora-era presence kinds and the `agora_uid` column to LiveKit names after transport removal. Existing evidence is preserved; fresh installs already use the new names. No grants change.                                                                                                                                                                           |
 | `0013_profile_images_storage.sql`     | Creates the private `profile-images` Storage bucket with one owner-only `SELECT` policy. Picture bytes are service-role writes under `<user-id>/<image-id>/<filename>`; signed-in users read their own picture through the server API, and no anon policy or permanent public URL is created.                                                                                         |
+| `0014_quiz_attempt_concept_id.sql`    | Adds the missing `quiz_attempts.concept_id` column, its planner-item foreign key and lookup index to databases created before the answer/reveal routes shipped. Idempotent, no Data API grant and no row migration.                                                                                                                                                                   |
 
 ## Review before applying
 
@@ -69,10 +70,11 @@ v4.0.0 dry-run context [U+2026-11-26]: `node server/migrate.js --dry-run` return
 omitting `0008`) was fixed by the v3.1.0 documentation pass and is recorded, not
 re-applied. [src: E2E_TEST_LOG.md:78]; [src: TPFF_BLOCKERS.md:15,32]
 
-**No runner-based live migration has been applied.** `0010`, `0011` and `0012`
-remain review-only after the recorded `0009` MCP application. `0013` was applied
-manually in the Supabase SQL editor on 2026-11-29 and verified private through
-the Storage API; no runner applied it and no other pending file was touched.
-Review the remaining SQL above, including the planner-agent role check and
-suggestion collection in `0011` and the LiveKit-only presence relabel in `0012`,
-before setting the confirmation variable.
+**No runner-based live migration has been applied.** `0010`, `0011`, `0012` and
+`0014` remain review-only after the recorded `0009` MCP application. `0013` was
+applied manually in the Supabase SQL editor on 2026-11-29 and verified private
+through the Storage API; no runner applied it and no other pending file was
+touched. Review the remaining SQL above, including the planner-agent role check
+and suggestion collection in `0011`, the LiveKit-only presence relabel in `0012`
+and the quiz-attempt concept link in `0014`, before setting the confirmation
+variable.

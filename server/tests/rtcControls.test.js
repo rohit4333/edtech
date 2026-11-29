@@ -487,6 +487,32 @@ async function main() {
       'browser-supplied room name is still ignored after the gate passes'
     );
 
+    /* The canonical alias treats a mismatching room hint as a hard failure.
+       Token lifetime is 2h; live JWTs encode it as exp - nbf, not exp - iat. */
+    const canonicalWrongRoom = await request(
+      'POST',
+      '/api/livekit/token',
+      { sessionId: 'ses_math_001', roomName: 'mathify-attacker' },
+      trainer
+    );
+    check(
+      canonicalWrongRoom.status === 403 && canonicalWrongRoom.body.error === 'ROOM_MISMATCH',
+      'the canonical token route rejects a room hint that does not match the session'
+    );
+    const canonicalToken = await request(
+      'POST',
+      '/api/livekit/token',
+      { sessionId: 'ses_math_001', roomName: trainerToken.body.rtc.roomName },
+      trainer
+    );
+    check(
+      canonicalToken.status === 200 &&
+        canonicalToken.body.rtc.roomName === trainerToken.body.rtc.roomName &&
+        canonicalToken.body.expiresInSeconds === 7200 &&
+        canonicalToken.body.rtc.expiresAt - Math.floor(Date.now() / 1000) >= 7190,
+      'a matching room hint is confirmed with a two-hour server-owned token'
+    );
+
     const readyState = await request('GET', '/api/sessions/ses_math_001/state', undefined, student);
     check(
       readyState.body.state.network.canStartCall === true,

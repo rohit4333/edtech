@@ -333,8 +333,14 @@ async function findUserByEmail(email, roleHint) {
   return exact ? copy(exact) : aliases[0] ? copy(aliases[0]) : null;
 }
 
-function findUserById(userId) {
-  return getRecord('users', userId);
+async function findUserById(userId) {
+  const record = await getRecord('users', userId);
+  if (record) return record;
+  /* Founder-authored requests may carry the normalized public.users UUID
+     instead of the readable app id. Both identify the same account. */
+  if (!isUuid(userId)) return null;
+  const rows = await request('/rest/v1/users?id=eq.' + encode(userId) + '&select=*&limit=1');
+  return rows && rows[0] ? copy(rows[0]) : null;
 }
 
 function listUsers() {

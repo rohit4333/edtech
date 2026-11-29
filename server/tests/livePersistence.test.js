@@ -97,7 +97,7 @@ async function main() {
 
   /* Migration ships the service-only tables and safe participant policy. */
   const migrations = migrate.discover();
-  check(migrations.length === 12, 'twelve reviewed migrations are discovered');
+  check(migrations.length === 13, 'thirteen reviewed migrations are discovered');
   const live = migrations.find(function (migration) {
     return migration.name === '0003_live_persistence.sql';
   });
@@ -238,6 +238,32 @@ async function main() {
       profileStorage.sql.indexOf('to authenticated') !== -1,
     'profile image policy is an inline authenticated ownership check with no public helper'
   );
+  const conceptLink = migrations.find(function (migration) {
+    return migration.name === '0014_quiz_attempt_concept_id.sql';
+  });
+  check(Boolean(conceptLink), 'quiz attempt concept-link migration is present');
+  check(
+    conceptLink &&
+      conceptLink.sql.indexOf(
+        'alter table public.quiz_attempts add column if not exists concept_id uuid'
+      ) !== -1,
+    'quiz attempts gain the concept_id column idempotently'
+  );
+  check(
+    conceptLink &&
+      conceptLink.sql.indexOf(
+        'foreign key (concept_id) references public.planner_items(id) on delete set null'
+      ) !== -1 &&
+      conceptLink.sql.indexOf('quiz_attempts_concept_id_fk') !== -1,
+    'the concept id is constrained to planner items by name'
+  );
+  check(
+    conceptLink &&
+      conceptLink.sql.indexOf('create index if not exists quiz_attempts_concept_id_idx') !== -1 &&
+      conceptLink.sql.indexOf('to anon') === -1 &&
+      !/\bgrant\s+(select|all|execute|insert|update|delete)\b/i.test(conceptLink.sql),
+    'concept links are indexed without granting browser roles new access'
+  );
   const facade = fs.readFileSync(path.join(__dirname, '..', 'db', 'index.js'), 'utf8');
   check(
     facade.indexOf('LIVE_ADAPTER_METHOD_MISSING') !== -1 &&
@@ -254,10 +280,32 @@ async function main() {
   );
   const adapter = fs.readFileSync(path.join(__dirname, '..', 'db', 'supabase.js'), 'utf8');
   check(
+    /async function findUserById/.test(adapter) &&
+      adapter.indexOf("'/rest/v1/users?id=eq.'") !== -1,
+    'live user lookup falls back to normalized public.users UUIDs'
+  );
+  check(
     /roomName:\s*\(input\.rtc && input\.rtc\.roomName\)\s*\|\|\s*\(?'mathify-'\s*\+\s*row\.id\)?/.test(
       adapter
     ),
     'live-created sessions get a unique server-owned LiveKit room'
+  );
+  const trainerRoute = fs.readFileSync(path.join(__dirname, '..', 'routes', 'trainer.js'), 'utf8');
+  const partyService = fs.readFileSync(
+    path.join(__dirname, '..', 'services', 'sessionPartyService.js'),
+    'utf8'
+  );
+  check(
+    /await sessionParty\.validate\(/.test(trainerRoute) &&
+      /await db\.findUserById\(/.test(partyService),
+    'trainer session creation awaits async party validation'
+  );
+  check(
+    trainerRoute.indexOf('await supabaseDb.resolveNormalizedUserId(trainerId)') !== -1 &&
+      trainerRoute.indexOf('await supabaseDb.resolveNormalizedUserId(studentId)') !== -1 &&
+      trainerRoute.indexOf('trainerId: normalizedTrainerId') !== -1 &&
+      trainerRoute.indexOf('studentId: normalizedStudentId') !== -1,
+    'trainer session creation resolves app ids to normalized user UUIDs'
   );
   const livekitService = fs.readFileSync(
     path.join(__dirname, '..', 'services', 'livekitTokenService.js'),
@@ -351,12 +399,12 @@ async function main() {
 
   const sql = migrate.buildSql(migrations);
   check(
-    (sql.match(/do \$mathify\$ begin/g) || []).length === 12,
-    'all twelve migrations are wrapped in checked transactions'
+    (sql.match(/do \$mathify\$ begin/g) || []).length === migrations.length,
+    'all reviewed migrations are wrapped in checked transactions'
   );
   check(
-    (sql.match(/Migration checksum changed/g) || []).length === 12,
-    'all twelve migrations carry checksum drift guards'
+    (sql.match(/Migration checksum changed/g) || []).length === migrations.length,
+    'all reviewed migrations carry checksum drift guards'
   );
   const kycMigration = migrations.find(function (migration) {
     return migration.name === '0006_trainer_onboarding_batches.sql';

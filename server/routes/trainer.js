@@ -546,15 +546,20 @@ router.post('/sessions', async function (req, res) {
   const subjectWord = subject === 'math' ? 'maths' : subject === 'coding' ? 'coding' : 'English';
   const title = body.title || '1-on-1 ' + subjectWord + ' session';
 
-  const parties = sessionParty.validate(trainerId, studentId);
+  const parties = await sessionParty.validate(trainerId, studentId);
   if (parties.error) {
     return res.status(parties.status).json({ error: parties.error, message: parties.message });
   }
 
+  /* Clients use readable app ids; normalized sessions require public.users
+     UUIDs. The same helper passes real UUIDs through unchanged. */
+  const normalizedTrainerId = await supabaseDb.resolveNormalizedUserId(trainerId);
+  const normalizedStudentId = await supabaseDb.resolveNormalizedUserId(studentId);
+
   try {
     const row = await supabaseDb.insertSession({
-      trainerId: trainerId,
-      studentId: studentId,
+      trainerId: normalizedTrainerId,
+      studentId: normalizedStudentId,
       title: title,
       subject: subject,
       status: 'scheduled',
