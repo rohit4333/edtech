@@ -1,6 +1,6 @@
 /* Regression suite for the room window, trainer-driven clock, late-join pay
-   bands, 50-in-55 rule, stretch reward, topic-check pay waiver and explicit
-   founder observer access. */
+   bands, pro-rated teaching pay, topic-check pay waiver and explicit founder
+   observer access. */
 
 const assert = require('assert');
 const app = require('../app');
@@ -49,10 +49,11 @@ async function main() {
     'the class clock starts one minute before the allotted time'
   );
   check(
-    policy.payout.stretchReward.perMinuteInr === 5 &&
-      policy.payout.stretchReward.maxMinutes === 55 &&
-      policy.payout.stretchReward.requiresStudentPresent === true,
-    'stretch reward is 5 INR per full minute up to 55 only while the child is present'
+    policy.payout.proRatedPay.standardSessionMinutes === 50 &&
+      policy.payout.proRatedPay.maxSessionMinutes === 55 &&
+      !policy.payout.stretchReward &&
+      !policy.payout.earlyExitPlannerPenalty,
+    'pay is pro-rated over 50 standard minutes up to a 55-minute cap, with no extension reward or early-exit fine'
   );
   check(
     !policy.payout.lateJoinDemoBands && !policy.payout.demoPayPercent,
@@ -98,6 +99,57 @@ async function main() {
   const fixedStart = '2026-12-01T10:00:00.000Z';
   const startMs = Date.parse(fixedStart);
   const fixedSession = scheduledSession(fixedStart);
+
+  /* Pro-rated pay uses server-owned teaching time only. Planner state can flag
+     a payroll review but never adds a fine or changes the factor. */
+  const plannerStart = '2026-12-02T10:00:00.000Z';
+  const partialPlannerSession = scheduledSession(plannerStart, {
+    trainerJoinedAt: plannerStart,
+    trainerActiveSecondsInWindow: 20 * 60,
+    trainerCountedSeconds: 20 * 60,
+    studentJoinedAt: plannerStart,
+    studentCountedSeconds: 35 * 60,
+    studentActiveSecondsInWindow: 35 * 60,
+    studentStillPresent: true,
+    payoutEligible: true,
+    topicChecks: { total: 10, completed: 3, complete: false, source: 'planner_items' },
+  });
+  partialPlannerSession.status = 'ended';
+  const partialPlannerTiming = sessionTiming.evaluatePayoutTiming(partialPlannerSession);
+  const plannerCompletion = sessionTiming.plannerCompletionFrom(partialPlannerSession);
+  check(
+    plannerCompletion.total === 10 &&
+      plannerCompletion.completed === 3 &&
+      plannerCompletion.rate === 0.3 &&
+      plannerCompletion.belowMinimum === true,
+    'planner completion is measured per session and 30% raises the 40% review flag'
+  );
+  check(
+    partialPlannerTiming.factor === 0.4 &&
+      partialPlannerTiming.payProration.billableMinutes === 20 &&
+      partialPlannerTiming.fine === 0 &&
+      partialPlannerTiming.fineBasis === null,
+    '20 taught minutes pay at 40% of the rate with no planner fine'
+  );
+  check(
+    sessionTiming.evaluatePayProration(partialPlannerSession, 56 * 60).billableMinutes === 55 &&
+      sessionTiming.evaluatePayProration(partialPlannerSession, 56 * 60).factor === 1.1,
+    'teaching time is capped at 55 minutes and pays at most 110% of the rate'
+  );
+  check(
+    sessionTiming.evaluatePayoutTiming(
+      Object.assign({}, partialPlannerSession, { noShow: true, status: 'no_show' })
+    ).fineBasis === null &&
+      sessionTiming.evaluatePayoutTiming(
+        Object.assign({}, partialPlannerSession, {
+          status: 'cancelled',
+          cancelledBy: 'trainer',
+          cancelledAt: new Date(Date.parse(plannerStart) - MINUTE).toISOString(),
+        })
+      ).fineBasis === null,
+    'planner state never adds a fine to a no-show or a trainer cancellation'
+  );
+
   const earlyPresenceAt = new Date(startMs - 9 * MINUTE).toISOString();
   const earlyClock = sessionTiming.clock(
     fixedSession,
@@ -178,10 +230,10 @@ async function main() {
     })
   );
   check(
-    trainerOnlyTiming.factor === 1 && trainerOnlyTiming.lateApplied === false,
-    'late join bands do not scale the 15-minute trainer-only pay rule'
+    trainerOnlyTiming.factor === 0.32 && trainerOnlyTiming.lateApplied === false,
+    'late join bands do not scale the pro-rated 15-minute trainer-only rule'
   );
-  const stretchPresence = {
+  const fullPresence = {
     trainerActiveSecondsInWindow: 55 * 60,
     trainerCountedSeconds: 55 * 60,
     studentJoinedAt: fixedStart,
@@ -190,41 +242,14 @@ async function main() {
     studentStillPresent: true,
   };
   check(
-    sessionTiming.evaluateStretch(
-      Object.assign({}, fixedSession, {
-        presence: Object.assign({}, stretchPresence),
-      })
-    ).amount === 25,
-    'five full extra minutes up to 55 pay 25 INR'
+    sessionTiming.evaluatePayProration(fixedSession, fullPresence.trainerActiveSecondsInWindow)
+      .billableMinutes === 55,
+    'the counted teaching clock is capped at the 55-minute close'
   );
   check(
-    sessionTiming.evaluateStretch(
-      Object.assign({}, fixedSession, {
-        presence: Object.assign({}, stretchPresence, { trainerActiveSecondsInWindow: 56 * 60 }),
-      })
-    ).amount === 25,
-    'stretch reward stops at the 55-minute ceiling'
-  );
-  const childLeft = sessionTiming.evaluateStretch(
-    Object.assign({}, fixedSession, {
-      presence: Object.assign({}, stretchPresence, { studentStillPresent: false }),
-    })
-  );
-  check(
-    childLeft.amount === 0 && childLeft.code === 'STUDENT_NOT_PRESENT',
-    'extra minutes after the child leaves are not paid'
-  );
-  const childUnderGate = sessionTiming.evaluateStretch(
-    Object.assign({}, fixedSession, {
-      presence: Object.assign({}, stretchPresence, {
-        studentCountedSeconds: 34 * 60,
-        studentActiveSecondsInWindow: 34 * 60,
-      }),
-    })
-  );
-  check(
-    childUnderGate.amount === 0 && childUnderGate.extraMinutes === 0,
-    'stretch pay is blocked while the child is under 35 counted minutes'
+    sessionTiming.evaluatePayoutTiming(Object.assign({}, fixedSession, { presence: fullPresence }))
+      .factor === 1.1,
+    '55 taught minutes pay 110% of the session rate with no separate stretch line'
   );
 
   function childTiming(lateMinutes, childSeconds) {
@@ -296,33 +321,29 @@ async function main() {
     { trainers: [], allSessions: [], attendance: [] }
   );
   check(
-    payoutResult.amount.breakdown.basePay === 700,
-    'a no-child late join and a child-present class both pay full base pay'
+    payoutResult.amount.breakdown.basePay === 497 && payoutResult.amount.breakdown.stretchPay === 0,
+    '16 taught minutes pay 112 INR and 55 taught minutes pay 385 INR with no stretch line'
   );
   check(
-    payoutResult.amount.breakdown.stretchPay === 25,
-    'stretch reward is a separate auditable payout line'
-  );
-  check(
-    payoutResult.amount.value === 2725,
-    'the payout total includes the protected gift and the stretch reward'
+    payoutResult.amount.value === 2497,
+    'the payout total includes the protected gift and pro-rated base pay only'
   );
   check(
     payoutResult.sessionTiming.sessions.some(function (row) {
-      return row.sessionId === stretchSession.id && row.factor === 1;
+      return row.sessionId === stretchSession.id && row.factor === 1.1;
     }),
-    'a child with 35 counted minutes unlocks full trainer pay'
+    'a child with 35 counted minutes unlocks pay up to the 55-minute cap'
   );
   check(
     payoutResult.sessionTiming.sessions.some(function (row) {
       return (
         row.sessionId === halfPaySession.id &&
         row.studentJoined === false &&
-        row.factor === 1 &&
+        row.factor === 0.32 &&
         row.fine === 0
       );
     }),
-    'a seven-minute late trainer pays fully after 15 counted minutes when no child joined'
+    'a seven-minute late trainer is pro-rated after 15 counted minutes when no child joined'
   );
 
   const childGateBlocked = scheduledSession(fixedStart, {

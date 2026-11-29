@@ -19,9 +19,13 @@
  * payout statements are not rewritten silently.
  *
  * Founder update: when every trainer-owned planner topic check is signed off,
- * the lesson is considered delivered. Time bands, the child gate and teaching
- * minute gate are waived so the trainer may end early and still get full pay
- * with no fine. */
+ * the lesson is considered delivered. Time bands and pay gates are waived so
+ * the trainer may end early and still get full pay with no fine.
+ *
+ * Pro-rated pay: once the eligibility gate is met, base pay is the session rate
+ * divided by the standard 50 minutes and multiplied by the trainer's counted
+ * teaching minutes, capped at the 55-minute server close. There is no separate
+ * extension reward and no early-exit fine. */
 const appPolicy = require('../config/policy.json');
 
 const MINUTE_MS = 60 * 1000;
@@ -195,7 +199,73 @@ function topicChecksFrom(session) {
   };
 }
 
+/* Planner completion is measured against the checks persisted for this session.
+   A session with no checks stays legacy: the 40% payroll-review flag cannot be
+   inferred from an empty plan. Completion never changes pay by itself. */
+function plannerCompletionFrom(session) {
+  const checks = topicChecksFrom(session);
+  const configured = appPolicy.payout && Number(appPolicy.payout.minPlannerCompletionRate);
+  const minRate =
+    Number.isFinite(configured) && configured >= 0 && configured <= 1 ? configured : 0.4;
+  const rate = checks.total > 0 ? checks.completed / checks.total : 0;
+  return {
+    total: checks.total,
+    completed: checks.completed,
+    rate: Math.round(rate * 100) / 100,
+    minRate: minRate,
+    complete: checks.complete,
+    belowMinimum: checks.total > 0 && !checks.complete && rate < minRate,
+    source: checks.source,
+  };
+}
+
+function hasTrainerTiming(joinedAt, activeSeconds) {
+  return Boolean(joinedAt) || nonNegativeSeconds(activeSeconds) !== null;
+}
+
+function proRatedPaySettings() {
+  const configured = (appPolicy.payout && appPolicy.payout.proRatedPay) || {};
+  const standard = positiveNumber(configured.standardSessionMinutes, 50);
+  const max = positiveNumber(configured.maxSessionMinutes, 55);
+  return {
+    standardMinutes: standard,
+    maxMinutes: Math.max(standard, max),
+    maxFactor: Math.max(standard, max) / standard,
+  };
+}
+
+/* Base pay follows taught time, not a binary 50-minute cliff. Whole counted
+   teaching minutes are divided by the standard 50 minutes and capped at the
+   55-minute close, so a valid 55-minute class pays at most 110% of the rate. */
+function evaluatePayProration(session, activeSeconds) {
+  const config = proRatedPaySettings();
+  const seconds = nonNegativeSeconds(activeSeconds);
+  const result = {
+    taughtSeconds: null,
+    taughtMinutes: null,
+    billableMinutes: null,
+    standardMinutes: config.standardMinutes,
+    maxMinutes: config.maxMinutes,
+    maxFactor: config.maxFactor,
+    factor: 1,
+    code: 'NO_TEACHING_TIME',
+  };
+  if (seconds === null) return result;
+  const taughtMinutes = Math.floor(seconds / 60);
+  const billableMinutes = Math.min(taughtMinutes, config.maxMinutes);
+  result.taughtSeconds = Math.floor(seconds);
+  result.taughtMinutes = taughtMinutes;
+  result.billableMinutes = billableMinutes;
+  result.factor = Math.round((billableMinutes / config.standardMinutes) * 10000) / 10000;
+  result.code =
+    billableMinutes >= config.standardMinutes
+      ? 'FULL_OR_CAPPED_TEACHING_TIME'
+      : 'PRORATED_TEACHING_TIME';
+  return result;
+}
+
 function nonNegativeSeconds(value) {
+  if (value === null || value === undefined || value === '') return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
@@ -537,81 +607,37 @@ function evaluateCompletion(session, activeSeconds, requiredOverride) {
   };
 }
 
-/* Stretch reward: full active minutes taught after the 50-minute baseline and
-   before the 55-minute close, at 5 INR per minute for demos and regular classes
-   alike. The child must still be in the session AND have met the 35-minute pay
-   gate; extra minutes taught alone never earn this reward. */
-function studentStillInSession(session) {
-  return studentStillPresentIn(presenceFrom(session));
-}
-
-function evaluateStretch(session) {
-  const configured = (appPolicy.payout && appPolicy.payout.stretchReward) || {};
-  const presence = presenceFrom(session);
-  const lifetime = lifetimeFor(session);
-  const startAfter = lifetime.warningAtMinutes;
-  const maxMinutes = lifetime.closeAtMinutes;
-  const perMinute = Number.isFinite(Number(configured.perMinuteInr))
-    ? Number(configured.perMinuteInr)
-    : 5;
-  const currency = configured.currency || 'INR';
-  const studentPresent = studentStillInSession(session);
-  const studentPayGateMet = studentPayGateMetFor(presence);
-  const studentCountedSeconds = studentCountedSecondsFrom(presence);
-  const activeSeconds = nonNegativeSeconds(presence.trainerActiveSecondsInWindow);
-  const result = {
-    extraMinutes: 0,
-    amount: 0,
-    currency: currency,
-    perMinuteInr: perMinute,
-    studentPresent: studentPresent,
-    studentPayGateMet: studentPayGateMet,
-    studentCountedSeconds: studentCountedSeconds,
-    studentRequiredSeconds: policyMinute('studentMinPayGateMinutes', 35) * 60,
-    code: 'NO_STRETCH_DATA',
-  };
-
-  if (activeSeconds === null) return result;
-  if (!studentPresent) {
-    result.code = 'STUDENT_NOT_PRESENT';
-    return result;
-  }
-  if (!studentPayGateMet) {
-    result.code = 'STUDENT_PAY_GATE_NOT_MET';
-    return result;
-  }
-
-  const extraMinutes = Math.min(
-    Math.max(0, Math.floor(activeSeconds / 60) - startAfter),
-    Math.max(0, maxMinutes - startAfter)
-  );
-  result.extraMinutes = extraMinutes;
-  result.amount = Math.round(extraMinutes * perMinute * 100) / 100;
-  result.code = extraMinutes > 0 ? 'STRETCH_REWARD_EARNED' : 'NO_STRETCH_REWARD';
-  return result;
-}
-
 function evaluatePayoutTiming(session) {
   const presence = presenceFrom(session);
   const joinedAt = presence.trainerJoinedAt || (session && session.trainerJoinedAt) || null;
   const activeSeconds = presence.trainerActiveSecondsInWindow;
-  const hasTiming = Boolean(joinedAt) || nonNegativeSeconds(activeSeconds) !== null;
+  const hasTiming = hasTrainerTiming(joinedAt, activeSeconds);
   const studentJoined = studentJoinedInPresence(presence);
   const gateMinutes = policyMinute('studentMinPayGateMinutes', 35);
+  const trainerOnlyMinutes = policyMinute('trainerMinPresentMinutes', 15);
   const studentCountedSeconds = studentCountedSecondsFrom(presence);
+  const trainerCountedSeconds = trainerCountedSecondsFrom(presence);
   const studentPayGateMet = studentJoined ? studentPayGateMetFor(presence) : true;
+  const trainerGateMet = trainerCountedSeconds >= trainerOnlyMinutes * 60;
   const late = lateJoin(session, joinedAt);
   const topicChecks = topicChecksFrom(session);
+  const plannerCompletion = plannerCompletionFrom(session);
+  const payProration = evaluatePayProration(session, activeSeconds);
   const timingDetails = {
     joinedAt: joinedAt,
     studentJoined: studentJoined,
     studentPayGateMet: studentPayGateMet,
     studentRequiredMinutes: gateMinutes,
     studentCountedSeconds: studentCountedSeconds,
+    trainerCountedSeconds: trainerCountedSeconds,
+    trainerOnlyRequiredMinutes: trainerOnlyMinutes,
+    trainerGateMet: trainerGateMet,
     lateApplied: studentJoined && !topicChecks.complete,
-    fineBasis: null,
     late: late,
     topicChecks: topicChecks,
+    plannerCompletion: plannerCompletion,
+    payProration: payProration,
+    payCapFactor: payProration.maxFactor,
   };
   const lifetime = lifetimeFor(session);
   const requiredMinutes =
@@ -619,13 +645,12 @@ function evaluatePayoutTiming(session) {
       ? Number(presence.payoutRequirement.requiredTrainerMinutes)
       : studentJoined
         ? lifetime.requiredTeachingMinutes
-        : policyMinute('trainerMinPresentMinutes', 15);
+        : trainerOnlyMinutes;
   const completion = evaluateCompletion(session, activeSeconds, requiredMinutes);
 
-  /* All planned topic checks signed off is an explicit, server-owned proof that
-     the lesson was delivered. Timing bands, the child gate and the teaching
-     minute gate are waived: the trainer may end the class immediately and still
-     receives full session pay, with no late or gate fine. */
+  /* Every signed-off topic check is server-owned proof that the lesson was
+     delivered. Late bands, pay gates and teaching-time proration are waived;
+     the trainer may end immediately and still receives full session pay. */
   if (topicChecks.complete) {
     return Object.assign(
       {
@@ -657,35 +682,41 @@ function evaluatePayoutTiming(session) {
     );
   }
 
-  /* Lateness only scales pay and its band fine when the child gate is met. A
-     failed child gate carries the single gate fine instead; the late fine is
-     suppressed so payoutService never double-fines the same row. */
+  /* Eligibility gates still decide whether any pay is due. Once eligible, the
+     rate is pro-rated by whole counted teaching minutes, capped at 55. The
+     child gate and short trainer presence keep their single session-pay fine. */
+  const gateBlocked = !studentPayGateMet || !trainerGateMet;
+  const gateFine = gateFineSessions();
+  const gateBasis = studentJoined
+    ? 'student_pay_gate_one_session_pay'
+    : 'trainer_short_presence_one_session_pay';
   const lateFactor = studentJoined ? late.factor : 1;
   const lateFine = studentJoined ? late.fine : 0;
   const lateFineSessions = studentJoined ? late.fineSessions : 0;
-  const gateFine = gateFineSessions();
-  const fine = studentPayGateMet ? lateFine : gateFine;
-  const fineSessions = studentPayGateMet ? lateFineSessions : gateFine;
-  const fineBasis = !studentPayGateMet
-    ? 'student_pay_gate_one_session_pay'
-    : fine > 0
-      ? 'late_join_one_session_pay'
-      : null;
-  const code = !studentPayGateMet
-    ? 'STUDENT_PAY_GATE_NOT_MET'
-    : completion.code === 'REQUIRED_MINUTES_NOT_MET'
-      ? 'REQUIRED_MINUTES_NOT_MET'
+  const fine = gateBlocked ? gateFine : lateFine;
+  const fineSessions = gateBlocked ? gateFine : lateFineSessions;
+  const fineBasis = gateBlocked ? gateBasis : fine > 0 ? 'late_join_one_session_pay' : null;
+  const factor = gateBlocked ? 0 : lateFactor * payProration.factor;
+  const code = gateBlocked
+    ? studentJoined
+      ? 'STUDENT_PAY_GATE_NOT_MET'
+      : 'TRAINER_ONLY_MINUTES_NOT_MET'
+    : payProration.code === 'PRORATED_TEACHING_TIME'
+      ? 'PRORATED_TEACHING_TIME'
       : studentJoined
         ? late.code
         : 'TRAINER_ONLY_MINUTES_MET';
   return Object.assign(
     {
-      factor: studentPayGateMet ? lateFactor * completion.factor : 0,
+      factor: factor,
       fine: fine,
       fineSessions: fineSessions,
       fineBasis: fineBasis,
       code: code,
-      completion: completion,
+      completion: Object.assign({}, completion, {
+        payFactor: factor,
+        billableMinutes: payProration.billableMinutes,
+      }),
     },
     timingDetails
   );
@@ -706,6 +737,7 @@ module.exports = {
   minimumQuota,
   topicChecksFromItems,
   topicChecksFrom,
-  evaluateStretch,
+  plannerCompletionFrom,
+  evaluatePayProration,
   evaluatePayoutTiming,
 };

@@ -49,13 +49,13 @@ This repository contains the Mathify dashboard website and its API layer. Live t
 
 ## Teaching policy (founder-confirmed)
 
-Demo and regular classes follow one policy: both are **50 minutes**, warn at 50 minutes and close at 55 minutes, and use the **same base pay rate and fine policy**.
+Demo and regular classes follow one policy: both use a **50-minute standard**, warn at 50 minutes and close at 55 minutes, and use the **same pro-rated pay rate and fine policy**.
 
 - **Without a child:** the trainer needs 15 counted minutes; below that there is no pay and one session-pay is charged.
 - **Late bands (child joined only):** 0–5 min full pay; 5–10 min half pay with no fine; 10–15 min no pay and no fine; 15+ min no pay and no extra fine.
-- **With a child:** pay unlocks only after the child has 35 counted minutes and the trainer has 50 active teaching minutes; below the child gate there is no pay and one session-pay is charged.
-- **Extra reward:** 5 INR per full minute from 50 to 55 for both class types, only while the child is still in the session and the 35-minute child gate is met.
-- **UI:** the five-minute cue is the same warm warning deck on the trainer dashboard and classroom board, and fires only after the applicable minimum quota completes. The trainer dashboard keeps a persistent pay/fine tracker that switches from the 15-minute trainer-only rule to the child 35 + trainer 50 rule as soon as the child joins. Every board shown to trainer or child carries one centred, upright regular-weight very-light-grey diagonal `Mathify.` document watermark and a matching quiet bottom signature on the canvas surface.
+- **With a child:** pay unlocks after the child has 35 counted minutes; below that gate there is no pay and one session-pay is charged.
+- **Base pay:** session rate ÷ 50 × whole counted teaching minutes, capped at 55 minutes. The separate 5 INR extension reward and early-exit fine are retired.
+- **UI:** the five-minute cue is the same warm warning deck on the trainer dashboard and classroom board, and fires only after the applicable minimum quota completes. The trainer dashboard keeps a persistent pay/fine tracker that switches from the 15-minute trainer-only rule to the child 35-minute gate as soon as the child joins. Every board shown to trainer or child carries one centred, upright regular-weight very-light-grey diagonal `Mathify.` document watermark and a matching quiet bottom signature on the canvas surface.
 - **Celebrations:** the trainer-only icon deck appears on the dashboard and camera check page only after the server confirms the session is live, never before start or on student surfaces. Emoji and style clicks animate immediately with layered full-page effects and always-on, volume-capped sound, then send only allowlisted shared events. The classroom planner keeps its own engagement bar, and the same trainer strip stays visible over the full whiteboard on tablet-width screens. The dashboard also has a Camera only action that returns to the connect page with the same live-session gate.
 
 Founder’s Gratitude Gift: ₹2,000 is credited to every trainer’s balance sheet on the first day of each month as a standing, non-revocable acknowledgement of faithful service, steady reliability, and the hard work they bring to every child’s learning. This credit is protected from deductions, cancellations and reversals, and may be adjusted only by the founder.

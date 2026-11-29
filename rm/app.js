@@ -176,7 +176,6 @@
       renderFacts(block, [
         ['Total', money(amount.value, currency)],
         ['Base pay', money(breakdown.basePay, currency)],
-        ['Stretch pay', money(breakdown.stretchPay, currency)],
         ['Attendance bonus', money(breakdown.attendanceBonus, currency)],
         ['MVT award', money(breakdown.mvtAward, currency)],
         ['Slot pay', money(breakdown.slotPay, currency)],
@@ -259,8 +258,10 @@
             row.factor +
             ' · base ' +
             money(row.baseAmount, currency) +
-            ' · stretch ' +
-            money(row.stretchPay, currency) +
+            ' · taught ' +
+            (row.payProration && row.payProration.billableMinutes !== null
+              ? row.payProration.billableMinutes + ' min'
+              : '—') +
             ' · fine ' +
             money(row.fine, currency) +
             ' · late ' +

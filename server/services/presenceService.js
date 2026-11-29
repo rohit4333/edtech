@@ -5,11 +5,11 @@
    log: browser heartbeats, learning interactions and verified LiveKit webhooks.
    A state machine replays those events into a per-session snapshot.
 
-   Confirmed payout rule: the trainer is paid only after being actively present
-   for at least 15 minutes. Student attendance is tracked separately; a student
-   who does not join does not cancel the trainer's payout. When every planner
-   topic check is signed off, the lesson is complete and those timing gates are
-   waived, so ending early still earns full pay.
+   Payout gate: without a child, the trainer must be actively present for at
+   least 15 counted minutes. With a child, the child must reach 35 counted
+   minutes and the trainer's counted teaching time is paid pro-rata up to the
+   55-minute close. When every planner topic check is signed off, those gates
+   are waived and ending early still earns full session pay.
    ========================================================================== */
 
 const db = require('../db');
@@ -319,9 +319,10 @@ async function compute(session, now) {
     ['leave', 'cancelled', 'canceled', 'no_show', 'noshow', 'no-show'].indexOf(
       String(session.status || '').toLowerCase()
     ) === -1;
-  /* Without a child, the trainer needs 15 counted minutes. With a child, both
-     sides have a gate: the child needs 35 counted minutes to unlock trainer pay,
-     and the trainer needs 50 active teaching minutes. Demos use the same gates. */
+  /* Without a child, the trainer needs 15 counted minutes before pay begins.
+     With a child, the child needs 35 counted minutes to unlock trainer pay;
+     teaching time after that is paid pro-rata instead of needing a binary
+     50-minute completion. Demos use the same gates. */
   const studentJoined = student.joinedAt !== null;
   const studentStillPresent =
     student.joinedAt !== null &&
@@ -333,9 +334,9 @@ async function compute(session, now) {
   const requiredTrainerMinutes = studentJoined
     ? lifetime.requiredTeachingMinutes
     : config.trainerMinPresentMinutes;
-  const trainerMeetsPayout = trainer.countedSeconds >= requiredTrainerMinutes * 60;
-  /* Signed-off topic checks are the new completion proof. They waive only the
-     time gates: a leave, cancellation or no-show still earns no payout. */
+  const trainerMeetsPayout = trainer.countedSeconds >= config.trainerMinPresentMinutes * 60;
+  /* Signed-off topic checks are the completion proof. They waive the gates:
+     a leave, cancellation or no-show still earns no payout. */
   const payoutGateMet = topicChecks.complete || (studentPayGateMet && trainerMeetsPayout);
   const payoutEligible = config.trainerPayRequiresPresence
     ? sessionOpen && payoutGateMet
@@ -375,7 +376,7 @@ async function compute(session, now) {
       studentPayGateMet: studentPayGateMet,
       studentRequiredMinutes: config.studentMinPayGateMinutes,
       requiredTrainerMinutes: requiredTrainerMinutes,
-      satisfied: topicChecks.complete || trainerMeetsPayout,
+      satisfied: topicChecks.complete || payoutGateMet,
       topicChecks: topicChecks,
       topicChecksComplete: topicChecks.complete,
       source: topicChecks.complete ? 'topic_checks' : 'presence_events',
@@ -388,9 +389,7 @@ async function compute(session, now) {
       : studentJoined
         ? 'When the child joins, they must be counted for at least ' +
           config.studentMinPayGateMinutes +
-          ' minutes and the trainer must complete ' +
-          requiredTrainerMinutes +
-          ' active teaching minutes inside the first ' +
+          ' minutes; trainer teaching time is then paid pro-rata up to the 55-minute close inside the first ' +
           lifetime.completionWindowMinutes +
           ' minutes from the scheduled start.'
         : 'When the child does not join, the trainer is paid after at least ' +

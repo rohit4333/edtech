@@ -11,7 +11,7 @@
     "requiredTeachingMinutes": 50,
     "completionWindowMinutes": 60,
     "completionWindowStartOffsetMinutes": -1,
-    "note": "The room clock starts when verified trainer presence begins. The pay window is -01:00 to +59:00 from the scheduled start; the trainer must complete 50 active teaching minutes inside it. Reconnects pause and resume the active timer. When every trainer-owned planner topic check is signed off, those timing gates are waived and the trainer may end early with full pay and no fine.",
+    "note": "The room clock starts when verified trainer presence begins. The pay window is -01:00 to +59:00 from the scheduled start. Once the pay gate is met, base pay is the session rate divided by 50 and multiplied by counted teaching minutes, capped at the 55-minute close. Reconnects pause and resume the active timer. When every trainer-owned planner topic check is signed off, the gates and proration are waived and the trainer may end early with full pay and no fine.",
     "lifetime": {
       "regular": {
         "durationMinutes": 50,
@@ -20,7 +20,7 @@
         "requiredTeachingMinutes": 50,
         "completionWindowMinutes": 60,
         "completionWindowStartOffsetMinutes": -1,
-        "note": "Full pay requires 50 active teaching minutes inside the -01:00 to +59:00 window. Late-join bands apply only when the child joins; trainer-only sessions pay after 15 counted minutes. Extra full minutes from 50 to 55 add 5 INR only while the child is still present and the 35-minute child gate is met."
+        "note": "Teaching time inside the -01:00 to +59:00 window is paid at rate ÷ 50 × counted minutes, capped at 55 minutes. Late-join bands apply only when the child joins; trainer-only sessions need 15 counted minutes before any pay is due. There is no separate extension reward."
       },
       "demo": {
         "durationMinutes": 50,
@@ -29,9 +29,9 @@
         "requiredTeachingMinutes": 50,
         "completionWindowMinutes": 60,
         "completionWindowStartOffsetMinutes": -1,
-        "note": "A demo has the same 50-minute teaching requirement, five-minute warning, 55-minute server close, pay rate, late/fine bands and child pay gate as a regular class."
+        "note": "A demo has the same pro-rated teaching pay, five-minute warning, 55-minute server close, pay rate, late/fine bands and child pay gate as a regular class."
       },
-      "note": "Demo and regular classes both warn at 50 and close at 55 with the same base rate, late bands and fine policy. Timers run from the trainer's verified class clock, and the browser never owns the close."
+      "note": "Demo and regular classes both warn at 50 and close at 55 with the same pro-rated rate, late bands and fine policy. Timers run from the trainer's verified class clock, and the browser never owns the close."
     }
   },
   "quiz": {
@@ -67,7 +67,7 @@
     "trainerMinPresentWithStudentMinutes": 50,
     "studentMinPresentMinutes": 15,
     "studentMinPayGateMinutes": 35,
-    "payGateNote": "With the child present, trainer pay unlocks only after the child has 35 counted minutes and the trainer has 50 active teaching minutes. Without the child, 15 counted trainer minutes are enough. Every signed-off planner topic check waives those timing gates, so the trainer can end early and still get full pay.",
+    "payGateNote": "With the child present, trainer pay unlocks only after the child has 35 counted minutes, then the trainer is paid pro-rata for counted teaching minutes up to 55. Without the child, 15 counted trainer minutes are needed before pro-rated pay begins. Every signed-off planner topic check waives those gates and pays the full session rate.",
     "learningEventsForPresent": 3,
     "trainerPayRequiresPresence": true,
     "sourcePriority": ["livekit_webhook", "heartbeat"]
@@ -104,7 +104,7 @@
   },
   "payout": {
     "rateRange": [300, 400],
-    "demoPayNote": "Demo sessions use the same pay rate, 50-minute duration, 50-55 stretch and late/fine bands as regular classes.",
+    "demoPayNote": "Demo sessions use the same pay rate, 50-minute standard, 55-minute cap, pro-rated teaching pay and late/fine bands as regular classes.",
     "founderGratitude": {
       "amount": 2000,
       "currency": "INR",
@@ -131,7 +131,14 @@
       "requiresAllChecksSigned": true,
       "waivesTimingGates": true,
       "waivesFines": true,
-      "note": "When every planner topic check in the session is signed off by the trainer (or by a correct child answer), the lesson is complete. The trainer may discontinue the class immediately and still receives the full session rate with no late, short-presence or child-gate fine."
+      "note": "When every planner topic check in the session is signed off by the trainer (or by a correct child answer), the lesson is complete. The trainer may discontinue the class immediately and still receives the full session rate with no late, short-presence, child-gate or teaching-time penalty."
+    },
+    "minPlannerCompletionRate": 0.4,
+    "proRatedPay": {
+      "standardSessionMinutes": 50,
+      "maxSessionMinutes": 55,
+      "currency": "INR",
+      "note": "Base pay is the trainer session rate divided by the standard 50 minutes and multiplied by whole counted teaching minutes, capped at the 55-minute close. This replaces the old full-rate-at-50 rule and the separate 5 INR extension reward. Eligibility gates still decide whether any pay is due."
     },
     "lateJoinBands": [
       { "fromMinutes": 0, "toMinutes": 5, "payFactor": 1, "code": "on_time", "label": "Full pay" },
@@ -158,15 +165,7 @@
     },
     "studentPayGateFine": {
       "fineSessions": 1,
-      "note": "When the child joins but stays under 35 counted minutes, trainer pay is blocked and one session-pay is charged; the late fine is suppressed for that session so no double fine is applied."
-    },
-    "stretchReward": {
-      "startAfterMinutes": 50,
-      "maxMinutes": 55,
-      "perMinuteInr": 5,
-      "currency": "INR",
-      "requiresStudentPresent": true,
-      "note": "Each full active teaching minute beyond 50 and up to 55 adds 5 INR for both demos and regular classes, only while the child is still in the session and the child's 35-minute pay gate is met."
+      "note": "When the child joins but stays under 35 counted minutes, trainer pay is blocked and one session-pay is charged; the late fine is suppressed for that session so no double fine is applied. There is no separate early-exit fine."
     },
     "noShow": {
       "payout": 0,

@@ -224,6 +224,12 @@ async function run() {
   check(checksComplete.topicChecks.total, 2);
   check(checksComplete.topicChecks.completed, 2);
   check(checksComplete.topicChecksComplete, true);
+  const completedPlanner = sessionTiming.plannerCompletionFrom(
+    Object.assign({}, sessionA, { presence: checksComplete })
+  );
+  check(completedPlanner.total, 2);
+  check(completedPlanner.rate, 1);
+  check(completedPlanner.belowMinimum, false);
   check(checksComplete.payoutEligible, true);
   check(checksComplete.payoutRequirement.satisfied, true);
   check(checksComplete.payoutRequirement.source, 'topic_checks');

@@ -275,7 +275,7 @@ async function detail(role, id, actorRole, actorId) {
       view.pay = await rmPay.ledgerFor(user, { penalties: penalties });
     }
     if (role === 'trainer') {
-      /* Founder and RM both receive every statement field: base/stretch,
+      /* Founder and RM both receive every statement field: base/pro-rated time,
          attendance, MVT, slot pay, fines, gratitude, timing, caps and notes. */
       view.payouts = await trainerPayouts(
         user,

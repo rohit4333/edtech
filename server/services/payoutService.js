@@ -26,7 +26,6 @@ const NO_SHOW_STATUSES = ['no_show', 'noshow', 'no-show'];
 const attendancePolicy = require('./attendancePolicy');
 const sessionTiming = require('./sessionTimingService');
 const db = require('../db');
-const policyFile = require('../config/policy.json');
 
 function pad(value) {
   return String(value).padStart(2, '0');
@@ -138,6 +137,11 @@ function childGateMinutes(policy) {
   return Number.isFinite(configured) && configured > 0 ? configured : 35;
 }
 
+function plannerMinRate(policy) {
+  const configured = policy && policy.payout && Number(policy.payout.minPlannerCompletionRate);
+  return Number.isFinite(configured) && configured >= 0 && configured <= 1 ? configured : 0.4;
+}
+
 const FOUNDER_GRATITUDE_NOTE =
   'Founder’s Gratitude Gift: ₹2,000 is credited to every trainer’s balance sheet on the first day of each month as a standing, non-revocable acknowledgement of faithful service, steady reliability, and the hard work they bring to every child’s learning. This credit is protected from deductions, cancellations and reversals, and may be adjusted only by the founder.';
 
@@ -214,25 +218,27 @@ async function loadFounderPenalties(user, adapter) {
   }
 }
 
-/* Late-join and completion bands scale, but never increase, the session rate.
-   Demos use the same rate, 50-55 stretch and bands as regular classes. The
-   stretch only pays while the child is still in the session; without a child,
-   the trainer needs 15 counted minutes. Sessions with no presence timing keep
-   full pay. */
+/* Eligibility gates decide whether a session pays. Once eligible, the factor
+   is counted teaching minutes ÷ 50, capped at 55 minutes, then scaled by the
+   late-join band. There is no separate extension reward. Sessions with no
+   presence timing keep the legacy full-pay factor. */
 function sessionPayout(session, rate) {
   const timing = sessionTiming.evaluatePayoutTiming(session);
-  const stretch = sessionTiming.evaluateStretch(session);
-  const factor = Math.max(0, Math.min(1, Number(timing.factor)));
+  const maxFactor = Number.isFinite(Number(timing.payCapFactor)) ? Number(timing.payCapFactor) : 1;
+  const factor = Math.max(0, Math.min(maxFactor, Number(timing.factor)));
+  const fineSessions = Math.max(0, Number(timing.fineSessions || timing.fine || 0));
   const baseAmount = Math.round(rate * factor * 100) / 100;
-  const fine = Math.round(rate * Math.max(0, Number(timing.fine || 0)) * 100) / 100;
+  const fine = Math.round(rate * fineSessions * 100) / 100;
   return {
     sessionId: session.id,
     factor: factor,
     baseAmount: baseAmount,
-    stretchPay: stretch.amount,
-    stretch: stretch,
+    /* Kept at zero for statement compatibility; the extension line is retired. */
+    stretchPay: 0,
     fine: fine,
-    amount: Math.round((baseAmount + stretch.amount) * 100) / 100,
+    fineSessions: fineSessions,
+    fineBasis: timing.fineBasis || null,
+    amount: baseAmount,
     timing: timing,
     lifetime: sessionTiming.lifetimeFor(session),
   };
@@ -544,10 +550,9 @@ function buildDailySeries(user, sessions, period, config, asOf, extras) {
       if (!byDate[key]) byDate[key] = { count: 0, amount: 0 };
       const pay = sessionPayout(session, rate);
       byDate[key].count += 1;
-      /* Demonstration classes use the same rate and 50-55 stretch as regular
-       classes; the stretch only pays while the child is still present and the
-       35-minute child gate is met. Fines stay out of this base trend. */
-      byDate[key].amount += pay.baseAmount + pay.stretchPay;
+      /* Demonstration and regular classes share the same pro-rated teaching
+       pay. Fines stay out of this base trend. */
+      byDate[key].amount += pay.baseAmount;
     });
 
   /* Extras never change the legacy daily/cumulative series: they only feed the
@@ -693,6 +698,7 @@ function buildPayout(user, sessions, period, policy, context) {
       if (!presence || presence.payoutEligible !== false || studentJoinedIn(session)) return false;
       if (sessionTiming.topicChecksFrom(session).complete) return false;
       if (
+        isNoShow(session) ||
         attendancePolicy.isMutualLeave(session, policy) ||
         attendancePolicy.isLateTrainerCancellation(session, policy)
       )
@@ -756,6 +762,33 @@ function buildPayout(user, sessions, period, policy, context) {
   const fineTotal = fines.reduce(function (sum, entry) {
     return sum + entry.amount;
   }, 0);
+
+  /* A plan below 40% is a payroll-review signal only. Planner state never
+     creates an automatic fine or changes session pay by itself. */
+  const minPlannerRate = plannerMinRate(policy);
+  const flaggedPlannerSessions = periodSessions
+    .filter(function (session) {
+      const status = String((session && session.status) || '').toLowerCase();
+      if (status !== 'ended' && status !== 'completed') return false;
+      if (
+        isNoShow(session) ||
+        attendancePolicy.isMutualLeave(session, policy) ||
+        attendancePolicy.isLateTrainerCancellation(session, policy)
+      )
+        return false;
+      const completion = sessionTiming.plannerCompletionFrom(session);
+      return completion.total > 0 && !completion.complete && completion.rate < minPlannerRate;
+    })
+    .map(function (session) {
+      const completion = sessionTiming.plannerCompletionFrom(session);
+      return {
+        sessionId: session.id,
+        total: completion.total,
+        completed: completion.completed,
+        rate: completion.rate,
+        minRate: minPlannerRate,
+      };
+    });
 
   const attendance = attendanceBonusFor(
     user,
@@ -850,10 +883,10 @@ function buildPayout(user, sessions, period, policy, context) {
         founderPenalties: founderPenaltyTotal,
       },
       note:
-        'Calculated from completed sessions, shared late-join pay bands, 50 minutes within 55, 5 INR per full extra minute up to 55, attendance, MVT rank, 30% pay for unutilised committed slot hours and one session-pay per late trainer cancellation. Demos and regular classes share the same rate, duration, stretch and fine policy. With a child, pay unlocks only after 35 counted child minutes and 50 counted trainer minutes; under 35 child minutes there is no pay and exactly one session-pay is charged, with the late fine suppressed to prevent a double fine. Without a child, the trainer needs 15 counted minutes; below that there is no pay and one session-pay is charged. Mutual leave, no-shows and late trainer cancellations are not double-fined. ' +
+        'Calculated from eligible sessions with base pay at the session rate ÷ 50 × counted teaching minutes, capped at the 55-minute close, plus attendance, MVT rank, 30% pay for unutilised committed slot hours and one session-pay per late trainer cancellation. There is no separate extension reward. Demos and regular classes share the same rate, standard and fine policy. With a child, pay unlocks after 35 counted child minutes; under 35 child minutes there is no pay and exactly one session-pay is charged, with the late fine suppressed to prevent a double fine. Without a child, the trainer needs 15 counted minutes; below that there is no pay and one session-pay is charged. Mutual leave, no-shows and late trainer cancellations are not double-fined. ' +
         founderGratitudeNote +
         founderPenaltyNote +
-        ' When every trainer-owned planner topic check is signed off, timing, late-join and pay-gate rules are waived: the trainer may end early, keeps full session pay and owes no fine.' +
+        ' When every trainer-owned planner topic check is signed off, timing, late-join and pay-gate rules are waived: the trainer may end early and keeps full session pay. A plan below 40% completion is flagged for payroll review without changing pay or adding a fine.' +
         ' Fixed ₹500 continuity reward at the start of every 9th/17th/… consecutive session with the same child.',
     },
     bonuses: {
@@ -869,6 +902,12 @@ function buildPayout(user, sessions, period, policy, context) {
       rules: config.fineRules,
       source: 'calculated',
       entries: fines,
+    },
+    plannerCompletion: {
+      minRate: minPlannerRate,
+      flaggedSessions: flaggedPlannerSessions,
+      source: 'server_planner_state',
+      note: 'A session below 40% planner completion is flagged for payroll review only. Planner state never creates an automatic fine or changes pay by itself.',
     },
     /* One-off founder decisions are not automated fine rules. The trainer sees
        each dated amount with its REQUIRED reason, both here and in the amount
@@ -911,7 +950,7 @@ function buildPayout(user, sessions, period, policy, context) {
       requiredTeachingMinutes: sessionTiming.settings().requiredTeachingMinutes,
       completionWindowMinutes: sessionTiming.settings().completionWindowMinutes,
       lifetime: sessionTiming.settings().lifetime,
-      stretchReward: config.stretchReward || null,
+      proRatedPay: config.proRatedPay || null,
       sessions: sessionPayouts.map(function (row) {
         return {
           sessionId: row.sessionId,
@@ -921,6 +960,10 @@ function buildPayout(user, sessions, period, policy, context) {
           baseAmount: row.baseAmount,
           stretchPay: row.stretchPay,
           fine: row.fine,
+          fineSessions: row.fineSessions,
+          fineBasis: row.fineBasis,
+          plannerCompletion: row.timing.plannerCompletion,
+          payProration: row.timing.payProration,
           lateBand: row.timing.late.band,
           lateMinutes: row.timing.late.lateMinutes,
           studentJoined: row.timing.studentJoined,
@@ -992,6 +1035,10 @@ function buildPayout(user, sessions, period, policy, context) {
       },
       mvtAwards: [3000, 2000, 1000],
       fine: 'A trainer cancellation with less than 2 days notice costs that trainer exactly one session pay.',
+      proRatedPay:
+        'Base pay is session rate ÷ 50 × counted teaching minutes, capped at 55 minutes. The separate extension reward and early-exit fine are retired.',
+      plannerCompletionReview:
+        'A session below 40% planner completion is flagged for payroll review and never changes pay or adds a fine by itself.',
       mutualLeave:
         'Notice of 2+ days by either side is mutual leave with no payout, fine, pack or attendance penalty.',
       studentStatus:

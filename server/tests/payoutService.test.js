@@ -209,8 +209,8 @@ assert.strictEqual(slotPayResult.amount.breakdown.slotPay, 315);
 assert.strictEqual(slotPayResult.amount.value, 2315);
 
 /* Late bands apply only when the child joined. Without a child, a trainer who
-   reaches 15 counted minutes earns full pay even after a seven-minute join;
-   full active minutes between 50 and 55 add 5 INR each while the child is present. */
+   reaches 15 counted minutes is pro-rated after a seven-minute join; minutes
+   up to the 55-minute close are paid by the same rate ÷ 50 formula. */
 const timingStart = '2026-11-14T10:00:00.000Z';
 const timedSessions = [
   {
@@ -251,17 +251,17 @@ const timedResult = payout.buildPayout(
   policy,
   { trainers: [], allSessions: [], attendance: [] }
 );
-assert.strictEqual(timedResult.amount.breakdown.basePay, 700);
-assert.strictEqual(timedResult.amount.breakdown.stretchPay, 25);
-assert.strictEqual(timedResult.amount.value, 2725);
+assert.strictEqual(timedResult.amount.breakdown.basePay, 497);
+assert.strictEqual(timedResult.amount.breakdown.stretchPay, 0);
+assert.strictEqual(timedResult.amount.value, 2497);
 const noChildLateRow = timedResult.sessionTiming.sessions.find(function (row) {
   return row.sessionId === 'no_child_late_full';
 });
 assert.strictEqual(noChildLateRow.studentJoined, false);
-assert.strictEqual(noChildLateRow.factor, 1);
+assert.strictEqual(noChildLateRow.factor, 0.32);
 assert.strictEqual(noChildLateRow.fine, 0);
 
-/* The same 55 minutes do not pay the stretch once the child has left. */
+/* The same 55 minutes pay the same capped amount once the child has left. */
 const childLeftSession = Object.assign({}, timedSessions[1], {
   id: 'stretch_child_left',
   presence: Object.assign({}, timedSessions[1].presence, { studentStillPresent: false }),
@@ -274,12 +274,12 @@ const childLeftResult = payout.buildPayout(
   { trainers: [], allSessions: [], attendance: [] }
 );
 assert.strictEqual(childLeftResult.amount.breakdown.stretchPay, 0);
-assert.strictEqual(childLeftResult.amount.breakdown.basePay, 350);
+assert.strictEqual(childLeftResult.amount.breakdown.basePay, 385);
 assert.strictEqual(childLeftResult.sessionTiming.sessions[0].stretchPay, 0);
+assert.strictEqual(childLeftResult.sessionTiming.sessions[0].payProration.billableMinutes, 55);
 
-/* Child pay gate: 34 counted child minutes block all pay, pay no stretch and
-   charge exactly one student-gate fine. A 7-minute late join must not add a
-   second late-join fine on top of it. */
+/* Child pay gate: 34 counted child minutes block all pay and charge exactly one
+   student-gate fine. A 7-minute late join must not add a second late-join fine. */
 const gateUnmetStart = '2026-11-16T10:00:00.000Z';
 const gateUnmetSession = Object.assign(session('gate_unmet', 't7', gateUnmetStart, 'ended'), {
   scheduledAt: gateUnmetStart,
@@ -321,8 +321,8 @@ assert.strictEqual(
   false
 );
 
-/* The same session pays in full, including the stretch, once the child has 35
-   counted minutes; leaving then blocks only the stretch, not the base pay. */
+/* The same session pays through the 55-minute cap once the child has 35 counted
+   minutes; the child leaving early does not change base pay. */
 const gateMetSession = Object.assign({}, gateUnmetSession, {
   id: 'gate_met',
   presence: Object.assign({}, gateUnmetSession.presence, {
@@ -339,9 +339,9 @@ const gateMetResult = payout.buildPayout(
   policy,
   { trainers: [], allSessions: [], attendance: [] }
 );
-assert.strictEqual(gateMetResult.amount.breakdown.basePay, 350);
-assert.strictEqual(gateMetResult.amount.breakdown.stretchPay, 25);
-assert.strictEqual(gateMetResult.amount.value, 2375);
+assert.strictEqual(gateMetResult.amount.breakdown.basePay, 385);
+assert.strictEqual(gateMetResult.amount.breakdown.stretchPay, 0);
+assert.strictEqual(gateMetResult.amount.value, 2385);
 assert.strictEqual(gateMetResult.fines.entries.length, 0);
 
 const gateMetLeftSession = Object.assign({}, gateMetSession, {
@@ -355,9 +355,9 @@ const gateMetLeftResult = payout.buildPayout(
   policy,
   { trainers: [], allSessions: [], attendance: [] }
 );
-assert.strictEqual(gateMetLeftResult.amount.breakdown.basePay, 350);
+assert.strictEqual(gateMetLeftResult.amount.breakdown.basePay, 385);
 assert.strictEqual(gateMetLeftResult.amount.breakdown.stretchPay, 0);
-assert.strictEqual(gateMetLeftResult.amount.value, 2350);
+assert.strictEqual(gateMetLeftResult.amount.value, 2385);
 
 /* Without a child, the trainer still needs 15 counted minutes. Under that,
    pay is blocked and one session-pay is charged for both class types. */
@@ -440,6 +440,105 @@ checksResult.sessionTiming.sessions.forEach(function (row) {
   assert.strictEqual(row.fine, 0);
   assert.strictEqual(row.topicChecksComplete, true);
 });
+
+/* Pro-rated teaching pay: the rate is divided by the 50-minute standard and
+   multiplied by counted minutes, capped at 55. Eligibility gates still decide
+   whether any pay is due; planner state only flags payroll review. */
+assert.strictEqual(policy.payout.minPlannerCompletionRate, 0.4);
+assert.strictEqual(policy.payout.proRatedPay.standardSessionMinutes, 50);
+assert.strictEqual(policy.payout.proRatedPay.maxSessionMinutes, 55);
+assert.strictEqual(policy.payout.stretchReward, undefined);
+assert.strictEqual(policy.payout.earlyExitPlannerPenalty, undefined);
+
+function proRatedSession(id, options) {
+  const start = '2026-11-18T10:00:00.000Z';
+  const record = {
+    id: id,
+    trainerId: 't7',
+    scheduledAt: start,
+    startedAt: start,
+    status: 'ended',
+    presence: {
+      trainerJoinedAt: start,
+      trainerActiveSecondsInWindow: options.activeMinutes * 60,
+      trainerCountedSeconds: options.activeMinutes * 60,
+      payoutEligible: options.payoutEligible !== false,
+    },
+  };
+  if (Number.isFinite(options.childSeconds)) {
+    record.presence.studentJoinedAt = start;
+    record.presence.studentCountedSeconds = options.childSeconds;
+    record.presence.studentActiveSecondsInWindow = options.childSeconds;
+    record.presence.studentStillPresent = true;
+  }
+  if (options.planner) {
+    record.presence.topicChecks = options.planner;
+  }
+  if (options.noticeAt) {
+    record.earlyExitNoticeAt = options.noticeAt;
+  }
+  return record;
+}
+
+function buildProRatedPayout(buildSessions) {
+  return payout.buildPayout(
+    { id: 't7', name: 'G', role: 'trainer', payPerSession: 350, attendanceBonusStreak: 0 },
+    buildSessions,
+    '2026-11',
+    policy,
+    { trainers: [], allSessions: [], attendance: [], provenance: 'test' }
+  );
+}
+
+const twentyMinutes = proRatedSession('prorated_20', {
+  activeMinutes: 20,
+  childSeconds: 35 * 60,
+  planner: { total: 10, completed: 3, complete: false, source: 'planner_items' },
+});
+const twentyTiming = sessionTiming.evaluatePayoutTiming(twentyMinutes);
+assert.strictEqual(twentyTiming.factor, 0.4);
+assert.strictEqual(twentyTiming.fine, 0);
+assert.strictEqual(twentyTiming.payProration.billableMinutes, 20);
+const twentyResult = buildProRatedPayout([twentyMinutes]);
+assert.strictEqual(twentyResult.amount.breakdown.basePay, 140);
+assert.strictEqual(twentyResult.amount.breakdown.fines, 0);
+assert.strictEqual(twentyResult.amount.value, 2140);
+assert.strictEqual(twentyResult.plannerCompletion.flaggedSessions.length, 1);
+assert.strictEqual(twentyResult.plannerCompletion.flaggedSessions[0].sessionId, twentyMinutes.id);
+
+const cappedMinutes = proRatedSession('prorated_56', {
+  activeMinutes: 56,
+  childSeconds: 35 * 60,
+  planner: { total: 5, completed: 3, complete: false, source: 'planner_items' },
+  noticeAt: '2026-11-18T10:40:00.000Z',
+});
+const cappedResult = buildProRatedPayout([cappedMinutes]);
+assert.strictEqual(cappedResult.sessionTiming.sessions[0].payProration.billableMinutes, 55);
+assert.strictEqual(cappedResult.sessionTiming.sessions[0].factor, 1.1);
+assert.strictEqual(cappedResult.amount.breakdown.basePay, 385);
+assert.strictEqual(cappedResult.amount.breakdown.fines, 0);
+assert.strictEqual(cappedResult.amount.value, 2385);
+assert.strictEqual(cappedResult.plannerCompletion.flaggedSessions.length, 0);
+
+const signedEarly = proRatedSession('signed_early', {
+  activeMinutes: 20,
+  childSeconds: 35 * 60,
+  planner: { total: 5, completed: 5, complete: true, source: 'planner_items' },
+});
+const signedResult = buildProRatedPayout([signedEarly]);
+assert.strictEqual(signedResult.sessionTiming.sessions[0].factor, 1);
+assert.strictEqual(signedResult.amount.breakdown.basePay, 350);
+assert.strictEqual(signedResult.amount.breakdown.fines, 0);
+
+const earlyNoticeIgnored = proRatedSession('notice_ignored', {
+  activeMinutes: 38,
+  childSeconds: 35 * 60,
+  noticeAt: '2026-11-18T10:35:00.000Z',
+});
+const noticeResult = buildProRatedPayout([earlyNoticeIgnored]);
+assert.strictEqual(noticeResult.amount.breakdown.basePay, 266);
+assert.strictEqual(noticeResult.amount.breakdown.fines, 0);
+assert.strictEqual(noticeResult.fines.entries.length, 0);
 
 /* Founder's Gratitude Gift: a protected, statement-level credit that is not
    prorated, not per-session and never revoked by session outcomes. */
