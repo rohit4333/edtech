@@ -149,7 +149,16 @@ async function main() {
       true
     );
     [trainerLogin, studentLogin, founderLogin, parentLogin].forEach(function (login) {
-      assert.deepStrictEqual(Object.keys(login.body.user).sort(), ['id', 'name', 'role']);
+      assert.deepStrictEqual(Object.keys(login.body.user).sort(), [
+        'avatarColor',
+        'avatarId',
+        'hasProfilePicture',
+        'id',
+        'initials',
+        'name',
+        'role',
+        'username',
+      ]);
       assert.strictEqual(login.body.user.email, undefined);
       assert.strictEqual(login.body.user.phone, undefined);
     });
@@ -803,12 +812,20 @@ async function main() {
     );
     assert.strictEqual(trainerState.status, 200);
 
-    /* Participants are name-only in both directions. */
+    /* Participants expose only the safe class identity in both directions. */
+    const identityKeys = [
+      'avatarColor',
+      'avatarId',
+      'hasProfilePicture',
+      'initials',
+      'name',
+      'username',
+    ];
     const studentParticipants = studentState.body.state.participants;
     const trainerParticipants = trainerState.body.state.participants;
     ['trainer', 'student'].forEach(function (role) {
-      assert.deepStrictEqual(Object.keys(studentParticipants[role]).sort(), ['name']);
-      assert.deepStrictEqual(Object.keys(trainerParticipants[role]).sort(), ['name']);
+      assert.deepStrictEqual(Object.keys(studentParticipants[role]).sort(), identityKeys);
+      assert.deepStrictEqual(Object.keys(trainerParticipants[role]).sort(), identityKeys);
     });
     assert.strictEqual(
       /@|wa\.me|instagram|facebook|twitter|linkedin|tel:|mailto:/i.test(studentState.text),
@@ -819,7 +836,7 @@ async function main() {
     assert.strictEqual(studentDashboard.status, 200);
     assert.deepStrictEqual(
       Object.keys(studentDashboard.body.dashboard.nextSession.trainer).sort(),
-      ['name']
+      identityKeys
     );
 
     const trainerAttention = await request('GET', '/api/trainer/attention', undefined, trainer);
@@ -829,7 +846,7 @@ async function main() {
         return item.student;
       })
       .forEach(function (item) {
-        assert.deepStrictEqual(Object.keys(item.student).sort(), ['name']);
+        assert.deepStrictEqual(Object.keys(item.student).sort(), identityKeys);
       });
 
     const foreignSession = await request(

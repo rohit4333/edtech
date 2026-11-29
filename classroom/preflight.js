@@ -118,9 +118,16 @@
     }
     var key = state.subject === 'coding' || state.subject === 'english' ? state.subject : 'math';
     setText('#preflightSubject', '1:1 · ' + SUBJECT_LABELS[key]);
-    var studentName =
-      state.participants && state.participants.student && state.participants.student.name;
-    if (studentName) setText('#preflightInitials', initials(studentName));
+    var own = window.mathifyIdentity && window.mathifyIdentity.profile();
+    if (own) {
+      setText('#preflightInitials', own.initials || initials(own.username));
+      var ownNode = $('#preflightInitials');
+      if (ownNode && ownNode.style) ownNode.style.backgroundColor = own.avatarColor;
+    } else {
+      var studentName =
+        state.participants && state.participants.student && state.participants.student.name;
+      if (studentName) setText('#preflightInitials', initials(studentName));
+    }
   }
 
   function loadState() {

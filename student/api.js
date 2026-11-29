@@ -12,12 +12,18 @@
 
   function readToken() {
     if (memoryToken) return memoryToken;
-    try { return window.localStorage.getItem(TOKEN_KEY); } catch (e) { return null; }
+    try {
+      return window.localStorage.getItem(TOKEN_KEY);
+    } catch (e) {
+      return null;
+    }
   }
 
   function writeToken(value) {
     memoryToken = value;
-    try { window.localStorage.setItem(TOKEN_KEY, value); } catch (e) {}
+    try {
+      window.localStorage.setItem(TOKEN_KEY, value);
+    } catch (e) {}
   }
 
   function clearTokens() {
@@ -25,7 +31,9 @@
     try {
       window.localStorage.removeItem(TOKEN_KEY);
       window.localStorage.removeItem(CLASSROOM_TOKEN_KEY);
-    } catch (e) { /* private mode */ }
+    } catch (e) {
+      /* private mode */
+    }
     if (window.MathifySession) window.MathifySession.clear(ROLE);
   }
 
@@ -36,18 +44,20 @@
 
   function rawRequest(path, options, tokenValue) {
     var opts = options || {};
-    var headers = Object.assign({ 'Accept': 'application/json' }, opts.headers || {});
+    var headers = Object.assign({ Accept: 'application/json' }, opts.headers || {});
     if (tokenValue) headers.Authorization = 'Bearer ' + tokenValue;
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
 
     return fetch(BASE + path, {
       method: opts.method || 'GET',
       headers: headers,
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body)
+      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
     }).then(function (response) {
       return response.text().then(function (text) {
         var data = null;
-        try { data = text ? JSON.parse(text) : null; } catch (e) {}
+        try {
+          data = text ? JSON.parse(text) : null;
+        } catch (e) {}
         if (!response.ok) {
           var error = new Error((data && data.message) || 'API request failed.');
           error.status = response.status;
@@ -89,7 +99,7 @@
     return rawRequest('/auth/login', {
       method: 'POST',
       skipAuth: true,
-      body: { email: email, password: password }
+      body: { email: email, password: password },
     }).then(function (data) {
       writeToken(data.token);
       if (data.refreshToken && window.MathifySession) {
@@ -121,17 +131,21 @@
     request: request,
     ensureAuth: ensureAuth,
     logout: logout,
-    getDashboard: function () { return request('/student/dashboard').then(function (d) { return d.dashboard; }); },
+    getDashboard: function () {
+      return request('/student/dashboard').then(function (d) {
+        return d.dashboard;
+      });
+    },
     askTutor: function (question, sessionId) {
       return request('/student/tutor/query', {
         method: 'POST',
-        body: { question: question, sessionId: sessionId || null }
+        body: { question: question, sessionId: sessionId || null },
       });
     },
     askStudyBuddy: function (question, image) {
       return request('/chat/student-doubt', {
         method: 'POST',
-        body: { question: question, image: image || null }
+        body: { question: question, image: image || null },
       });
     },
     getStudyBuddyQuota: function () {
@@ -142,20 +156,32 @@
     fetchPracticeBatch: function (topic, previousBatchId) {
       return request('/student/practice/batch', {
         method: 'POST',
-        body: { topic: topic || null, previousBatchId: previousBatchId || null }
+        body: { topic: topic || null, previousBatchId: previousBatchId || null },
       });
     },
     answerPractice: function (batchId, questionId, optionIndex) {
       return request('/student/practice/batch/' + encodeURIComponent(batchId) + '/answer', {
         method: 'POST',
-        body: { questionId: questionId, optionIndex: optionIndex }
+        body: { questionId: questionId, optionIndex: optionIndex },
       });
     },
     /* Subject endpoints are optional until the server ships them. Callers wrap
        these in try/catch and show a "not linked yet" state on failure. */
     getSessionState: function (sessionId) {
-      return request('/sessions/' + encodeURIComponent(sessionId) + '/state')
-        .then(function (data) { return data && data.state ? data.state : data; });
+      return request('/sessions/' + encodeURIComponent(sessionId) + '/state').then(function (data) {
+        return data && data.state ? data.state : data;
+      });
+    },
+    /* Live kid-guidance cue from the trainer desk. The child receives only the
+       scrubbed session event stream, never a trainer token or a student-role
+       proxy. */
+    getSessionEvents: function (sessionId, since) {
+      var query = Number(since) > 0 ? '?since=' + encodeURIComponent(since) : '';
+      return request('/sessions/' + encodeURIComponent(sessionId) + '/events' + query).then(
+        function (data) {
+          return data && Array.isArray(data.events) ? data.events : [];
+        }
+      );
     },
     checkCode: function (body) {
       return request('/code/check', { method: 'POST', body: body });
@@ -166,8 +192,8 @@
     saveEnglishWork: function (sessionId, draft) {
       return request('/english/work?sessionId=' + encodeURIComponent(sessionId), {
         method: 'POST',
-        body: { sessionId: sessionId, writing: { draft: draft } }
+        body: { sessionId: sessionId, writing: { draft: draft } },
       });
-    }
+    },
   };
 })();

@@ -362,7 +362,10 @@
     if (el.childName) el.childName.textContent = thread.studentName;
     if (el.topThread)
       el.topThread.textContent = thread.studentName + ' \u2194 ' + thread.trainerName;
-    if (el.profileName) el.profileName.textContent = thread.parentName || 'Parent';
+    var identity = window.MATHIFY_PROFILE || window.MATHIFY_USER;
+    if (el.profileName) {
+      el.profileName.textContent = (identity && identity.username) || thread.parentName || 'Parent';
+    }
     if (el.threadSub)
       el.threadSub.textContent =
         thread.studentName + ' \u00b7 ' + thread.trainerName + ' \u00b7 1-on-1 maths';

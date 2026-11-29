@@ -60,8 +60,22 @@
             aria-hidden="true"
           ></div>
           <span class="audio-pulse" id="selfAudioPulse" aria-hidden="true"></span>
-          <div class="tile-placeholder" id="selfPlaceholder"><span id="selfInitials">AR</span></div>
-          <span class="tile-name" id="selfName">You</span>
+          <img
+            class="identity-deck-img"
+            id="selfAvatar"
+            data-profile-self-photo
+            data-profile-identity="self"
+            hidden
+            alt=""
+          />
+          <div class="tile-placeholder" id="selfPlaceholder">
+            <span id="selfInitials" data-profile-self-initials data-profile-identity="self"
+              >AR</span
+            >
+          </div>
+          <span class="tile-name" id="selfName" data-profile-self-label data-profile-identity="self"
+            >You</span
+          >
           <span class="tile-speaking" id="selfSpeaking" aria-hidden="true" hidden>Speaking</span>
           <span class="tile-mic" id="selfMic" role="img" aria-label="Microphone on" data-mic="on">
             <svg class="icon" aria-hidden="true"><use href="#i-mic" /></svg>
@@ -71,6 +85,7 @@
         <section
           class="connect-tile"
           id="peerTile"
+          data-profile-peer-tile
           data-media-frame
           data-speaking="false"
           data-muted="false"
@@ -78,8 +93,22 @@
         >
           <video id="peerVideo" autoplay playsinline></video>
           <span class="audio-pulse audio-pulse--peer" id="peerAudioPulse" aria-hidden="true"></span>
-          <div class="tile-placeholder" id="peerPlaceholder"><span id="peerInitials">IV</span></div>
-          <span class="tile-name" id="peerName">Student</span>
+          <img
+            class="identity-deck-img"
+            id="peerAvatar"
+            data-profile-peer-photo
+            data-profile-identity="peer"
+            hidden
+            alt=""
+          />
+          <div class="tile-placeholder" id="peerPlaceholder">
+            <span id="peerInitials" data-profile-peer-initials data-profile-identity="peer"
+              >IV</span
+            >
+          </div>
+          <span class="tile-name" id="peerName" data-profile-peer-label data-profile-identity="peer"
+            >Student</span
+          >
           <span class="tile-speaking" id="peerSpeaking" aria-hidden="true" hidden>Speaking</span>
           <span class="tile-mic" id="peerMic" role="img" aria-label="Microphone on" data-mic="on">
             <svg class="icon" aria-hidden="true"><use href="#i-mic" /></svg>
@@ -291,6 +320,7 @@
     <script src="../shared/rtcMediaUi.js"></script>
     <script src="camera-background.js"></script>
     <script src="connect.js"></script>
+    <script src="../shared/profileIdentity.js"></script>
     <script src="../shared/rewardDeck.js"></script>
   </body>
 </html>

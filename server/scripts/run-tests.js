@@ -83,6 +83,8 @@ const suites = [
   'tests/webApp.test.js',
   'tests/temporaryPlannerFlow.test.js',
   'tests/preflightFlow.test.js',
+  'tests/profileIdentity.test.js',
+  'tests/kidDashboard.test.js',
 ];
 
 const root = __dirname + path.sep + '..';

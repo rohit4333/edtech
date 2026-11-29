@@ -23,6 +23,7 @@
     <link rel="stylesheet" href="../shared/announcements.css" />
     <link rel="stylesheet" href="../shared/notificationInbox.css" />
     <link rel="stylesheet" href="../shared/profilePassword.css" />
+    <link rel="stylesheet" href="../shared/kidDashboard.css" />
     <style>
       .ic,
       .icon-btn svg,
@@ -651,6 +652,9 @@
                   <button class="btn btn-coral" id="startClass">
                     Start class
                     <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow" /></svg>
+                  </button>
+                  <button class="btn btn-light" id="kidGuideBtn" type="button" hidden>
+                    Guide kid view
                   </button>
                   <button
                     class="btn btn-light"
@@ -1583,6 +1587,44 @@
       </div>
     </div>
 
+    <!-- Live-session kid dashboard mirror. Non-modal so trainer controls stay
+         active; every field is masked for screen sharing by default. -->
+    <aside
+      class="kid-mirror"
+      id="kidMirror"
+      role="region"
+      aria-label="Kid dashboard guidance"
+      hidden
+    >
+      <div class="kid-mirror-head">
+        <div>
+          <span class="mono">Live session · kid view</span>
+          <h2>Kid dashboard</h2>
+        </div>
+        <button
+          type="button"
+          class="kid-mirror-close"
+          id="kidMirrorClose"
+          aria-label="Close kid dashboard guidance"
+        >
+          Close
+        </button>
+      </div>
+      <div class="kid-mirror-share">
+        <label>
+          <input type="checkbox" id="kidMirrorMask" checked />
+          Mask values for screen sharing
+        </label>
+        <span class="kid-mirror-status mono" id="kidMirrorStatus">No live session</span>
+      </div>
+      <nav class="kid-mirror-nav" id="kidMirrorNav" aria-label="Kid dashboard sections"></nav>
+      <div class="kid-mirror-body" id="kidMirrorBody" aria-live="polite"></div>
+      <div class="kid-mirror-foot">
+        Guidance clicks are recorded in the live session timeline. Balance and personal details are
+        never shared with trainers.
+      </div>
+    </aside>
+
     <script src="../shared/viewerTimezone.js" defer></script>
     <script src="../shared/sessionKeepalive.js" defer></script>
     <script src="../shared/sessionAlerts.js" defer></script>
@@ -1592,6 +1634,7 @@
     <script src="subjectPanels.js" defer></script>
     <script src="../shared/leave-calendar.js" defer></script>
     <script src="schedule.js" defer></script>
+    <script src="../shared/kidDashboard.js" defer></script>
     <script src="app.js" defer></script>
     <script src="../shared/rewardDeck.js" defer></script>
     <script src="parentChat.js" defer></script>
@@ -1617,6 +1660,7 @@
     </script>
     <script src="../shared/notificationInbox.js" defer></script>
     <script src="../shared/profilePassword.js" defer></script>
+    <script src="../shared/profileIdentity.js" defer></script>
     <script src="../shared/sectionRouter.js" defer></script>
   </body>
 </html>

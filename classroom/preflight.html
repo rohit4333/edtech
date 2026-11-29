@@ -50,8 +50,22 @@
         <div class="preflight-preview" id="preflightPreview" data-state="checking">
           <video id="preflightVideo" data-camera-video autoplay muted playsinline></video>
           <div class="camera-look-layer" data-camera-look-layer aria-hidden="true"></div>
+          <img
+            class="identity-deck-img"
+            id="preflightAvatar"
+            data-profile-self-photo
+            data-profile-identity="self"
+            hidden
+            alt=""
+          />
           <div class="preview-placeholder" id="preflightPlaceholder">
-            <span class="preview-initials" id="preflightInitials">AR</span>
+            <span
+              class="preview-initials"
+              id="preflightInitials"
+              data-profile-self-initials
+              data-profile-identity="self"
+              >AR</span
+            >
             <span class="preview-note" id="preflightPreviewNote">Checking camera…</span>
           </div>
           <span class="preview-badge" id="preflightPreviewBadge">Camera check</span>
@@ -208,6 +222,7 @@
     <script src="networkCheck.js"></script>
     <script src="camera-background.js"></script>
     <script src="preflight.js"></script>
+    <script src="../shared/profileIdentity.js"></script>
     <script src="../shared/rewardDeck.js"></script>
   </body>
 </html>

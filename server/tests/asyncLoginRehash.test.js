@@ -21,11 +21,13 @@ async function main() {
     email: 'async-login@mathify.app',
     role: 'trainer',
     status: 'active',
-    passwordHash: password.legacyHash('mathify-demo')
+    passwordHash: password.legacyHash('mathify-demo'),
   };
 
   const server = await new Promise(function (resolve) {
-    const instance = app.listen(0, '127.0.0.1', function () { resolve(instance); });
+    const instance = app.listen(0, '127.0.0.1', function () {
+      resolve(instance);
+    });
   });
   const base = 'http://127.0.0.1:' + server.address().port;
 
@@ -34,28 +36,41 @@ async function main() {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'x-forwarded-for': forwardedFor
+        'x-forwarded-for': forwardedFor,
       },
-      body: JSON.stringify({ email: user.email, password: passwordValue })
+      body: JSON.stringify({ email: user.email, password: passwordValue }),
     });
     const text = await response.text();
     let body;
-    try { body = JSON.parse(text); } catch (error) { body = text; }
+    try {
+      body = JSON.parse(text);
+    } catch (error) {
+      body = text;
+    }
     return { status: response.status, body: body };
   }
 
   try {
     let stored = Object.assign({}, user);
     let updateCalls = [];
+    let rehashCalls = 0;
     let findDelay = 0;
 
     db.findUserByEmail = async function () {
-      if (findDelay) await new Promise(function (resolve) { setTimeout(resolve, findDelay); });
+      if (findDelay)
+        await new Promise(function (resolve) {
+          setTimeout(resolve, findDelay);
+        });
       return Object.assign({}, stored);
     };
     db.updateUser = async function (id, updater) {
+      const before = Object.assign({}, stored);
+      const next = updater(Object.assign({}, stored));
       updateCalls.push(id);
-      stored = Object.assign({}, updater(Object.assign({}, stored)));
+      if (next.passwordHash !== before.passwordHash || next.passwordSalt !== before.passwordSalt) {
+        rehashCalls += 1;
+      }
+      stored = Object.assign({}, next);
       return Object.assign({}, stored);
     };
 
@@ -64,27 +79,44 @@ async function main() {
     const success = await login('mathify-demo', '203.0.113.201');
     findDelay = 0;
 
-    ok(success.status === 200 && Boolean(success.body.token),
-      'async identity lookup still signs in a valid user');
-    ok(updateCalls.length === 1 && updateCalls[0] === user.id,
-      'the awaited adapter rehash is persisted exactly once before the response');
-    ok(Boolean(stored.passwordSalt) && stored.passwordHash !== user.passwordHash,
-      'the legacy hash was replaced by a salted hash');
-    ok(password.verifyPassword('mathify-demo', stored).ok === true &&
-      password.verifyPassword('mathify-demo', stored).rehash === false,
-    'the persisted hash verifies without another rehash');
+    ok(
+      success.status === 200 && Boolean(success.body.token),
+      'async identity lookup still signs in a valid user'
+    );
+    ok(
+      updateCalls.length === 2 &&
+        updateCalls.every(function (id) {
+          return id === user.id;
+        }) &&
+        rehashCalls === 1,
+      'the awaited adapter rehash and first-session identity are persisted before the response'
+    );
+    ok(
+      Boolean(stored.passwordSalt) && stored.passwordHash !== user.passwordHash,
+      'the legacy hash was replaced by a salted hash'
+    );
+    ok(
+      password.verifyPassword('mathify-demo', stored).ok === true &&
+        password.verifyPassword('mathify-demo', stored).rehash === false,
+      'the persisted hash verifies without another rehash'
+    );
 
     updateCalls = [];
+    rehashCalls = 0;
     const wrong = await login('wrong-password', '203.0.113.202');
-    ok(wrong.status === 401 && wrong.body.error === 'INVALID_CREDENTIALS',
-      'a wrong password is still rejected with async identity lookup');
+    ok(
+      wrong.status === 401 && wrong.body.error === 'INVALID_CREDENTIALS',
+      'a wrong password is still rejected with async identity lookup'
+    );
     ok(updateCalls.length === 0, 'a failed login never rehashes or writes the user');
 
     console.log('asyncLoginRehash: ' + checks + ' assertions passed');
   } finally {
     db.findUserByEmail = originalFind;
     db.updateUser = originalUpdate;
-    await new Promise(function (resolve) { server.close(resolve); });
+    await new Promise(function (resolve) {
+      server.close(resolve);
+    });
   }
 }
 

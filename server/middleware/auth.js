@@ -1,6 +1,7 @@
 const db = require('../db');
 const token = require('../auth/token');
 const trainerAccess = require('../services/trainerAccessService');
+const identityProfile = require('../services/identityProfileService');
 
 /* Identity returned to the browser. Contact details are never part of it. */
 /* Timezone is a display preference, not a contact detail: it is safe in the
@@ -9,17 +10,40 @@ const PUBLIC_USER_KEYS = ['id', 'name', 'role', 'timezone'];
 
 /* Business fields the Express handlers need for the signed-in user only. */
 const SESSION_USER_KEYS = [
-  'id', 'name', 'role', 'status', 'title', 'grade', 'mastery', 'streak', 'batch',
-  'sessionsRemaining', 'payPerSession', 'maxHoursPerDay', 'maxSessionsPerDay',
-  'badges', 'trophyPoints', 'timezone',
+  'id',
+  'name',
+  'role',
+  'status',
+  'title',
+  'grade',
+  'mastery',
+  'streak',
+  'batch',
+  'sessionsRemaining',
+  'payPerSession',
+  'maxHoursPerDay',
+  'maxSessionsPerDay',
+  'badges',
+  'trophyPoints',
+  'timezone',
   /* Academic course only. Never a contact detail or a role/policy flag. */
-  'subject', 'subjectUpdatedAt',
+  'subject',
+  'subjectUpdatedAt',
   /* Demo lifecycle flags let a route refuse classes after the demo while still
      allowing payments and policies through the same temporary login. */
-  'demoId', 'demoState', 'classAccess', 'demoAttendedAt',
+  'demoId',
+  'demoState',
+  'classAccess',
+  'demoAttendedAt',
+  /* Server-owned class identity used by serializers, tokens and profile routes.
+     /auth/me still uses PUBLIC_USER_KEYS; these stay out of the login payload. */
+  'username',
+  'avatarId',
+  'profilePicture',
+  'profileSetupAcknowledgedAt',
   /* Internal routing key only. /auth/me still uses PUBLIC_USER_KEYS, so this
      link never reaches a browser identity payload. */
-  'childId'
+  'childId',
 ];
 
 function pickKeys(user, keys) {
@@ -31,12 +55,26 @@ function pickKeys(user, keys) {
   return safe;
 }
 
+function safeIdentity(user) {
+  const view = identityProfile.publicView(user);
+  if (!view) return {};
+  return {
+    username: view.username,
+    avatarId: view.avatarId,
+    avatarColor: view.avatarColor,
+    initials: view.initials,
+    hasProfilePicture: view.hasProfilePicture,
+  };
+}
+
 function publicUser(user) {
-  return pickKeys(user, PUBLIC_USER_KEYS);
+  const safe = pickKeys(user, PUBLIC_USER_KEYS);
+  return safe ? Object.assign(safe, safeIdentity(user)) : null;
 }
 
 function sessionUser(user) {
-  return pickKeys(user, SESSION_USER_KEYS);
+  const safe = pickKeys(user, SESSION_USER_KEYS);
+  return safe ? Object.assign(safe, safeIdentity(user)) : null;
 }
 
 function getBearer(req) {
@@ -54,13 +92,17 @@ async function requireAuth(req, res, next) {
 
     /* Mock reads are synchronous; the live Supabase adapter is async. Awaiting
        both keeps identity loading identical in every database mode. */
-    const user = await db.findUserById(payload.sub);
+    const user = await identityProfile.ensure(await db.findUserById(payload.sub));
     /* Password replacement increments tokenVersion on the account; every
        previously issued access and refresh token stops working at once. */
     if (user && Number(payload.ver || 0) !== Number(user.tokenVersion || 0)) {
-      return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'Sign in again to continue.' });
+      return res
+        .status(401)
+        .json({ error: 'SESSION_EXPIRED', message: 'Sign in again to continue.' });
     }
-    const pendingStaff = user && user.status === 'pending' &&
+    const pendingStaff =
+      user &&
+      user.status === 'pending' &&
       (user.role === 'trainer' || user.role === 'relationship_manager');
     if (!user || (user.status !== 'active' && !pendingStaff)) {
       return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Account is not active.' });
@@ -72,8 +114,10 @@ async function requireAuth(req, res, next) {
        here before any handler can load data. */
     if (user.role === 'trainer' && user.status === 'pending') {
       const requestPath = String(req.originalUrl || req.path || '').split('?')[0];
-      const setupOnly = /^\/api\/auth\/me$/.test(requestPath) ||
+      const setupOnly =
+        /^\/api\/auth\/me$/.test(requestPath) ||
         /^\/api\/auth\/password\/change$/.test(requestPath) ||
+        /^\/api\/profile(?:\/|$)/.test(requestPath) ||
         /^\/api\/trainer\/onboarding(?:\/|$)/.test(requestPath) ||
         requestPath === '/api/trainer/dashboard' ||
         requestPath === '/api/trainer/quiz/templates';
@@ -88,8 +132,10 @@ async function requireAuth(req, res, next) {
        notice and the handover password change are reachable. */
     if (user.role === 'relationship_manager' && user.status === 'pending') {
       const requestPath = String(req.originalUrl || req.path || '').split('?')[0];
-      const setupOnly = requestPath === '/api/auth/me' ||
+      const setupOnly =
+        requestPath === '/api/auth/me' ||
         requestPath === '/api/auth/password/change' ||
+        /^\/api\/profile(?:\/|$)/.test(requestPath) ||
         /^\/api\/rm\/onboarding(?:\/|$)/.test(requestPath) ||
         requestPath === '/api/rm/dashboard';
       if (!setupOnly) {
@@ -102,7 +148,9 @@ async function requireAuth(req, res, next) {
     return next();
   } catch (error) {
     console.error('Auth identity load failed:', error.message);
-    return res.status(500).json({ error: 'AUTH_DB_ERROR', message: 'Unable to load the signed-in account.' });
+    return res
+      .status(500)
+      .json({ error: 'AUTH_DB_ERROR', message: 'Unable to load the signed-in account.' });
   }
 }
 
@@ -113,7 +161,9 @@ function requireRole() {
       return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Sign in to continue.' });
     }
     if (roles.indexOf(req.user.role) === -1) {
-      return res.status(403).json({ error: 'FORBIDDEN', message: 'This role cannot access that resource.' });
+      return res
+        .status(403)
+        .json({ error: 'FORBIDDEN', message: 'This role cannot access that resource.' });
     }
     return next();
   };
@@ -126,7 +176,8 @@ function requireClassAccess(req, res, next) {
   if (req.user && req.user.classAccess === 'post_demo') {
     return res.status(403).json({
       error: 'DEMO_COMPLETE',
-      message: 'Your demo is complete. Payments and policies are still available; choose a pack to continue classes.'
+      message:
+        'Your demo is complete. Payments and policies are still available; choose a pack to continue classes.',
     });
   }
   return next();
@@ -172,16 +223,22 @@ async function loadSession(req, res, next) {
        Awaiting both prevents a Promise from being treated as a session record. */
     const session = await db.findSession(id);
     if (!session) {
-      return res.status(404).json({ error: 'SESSION_NOT_FOUND', message: 'Session does not exist.' });
+      return res
+        .status(404)
+        .json({ error: 'SESSION_NOT_FOUND', message: 'Session does not exist.' });
     }
     if (!canAccessSession(req.user, session)) {
-      return res.status(403).json({ error: 'FORBIDDEN', message: 'You are not part of this session.' });
+      return res
+        .status(403)
+        .json({ error: 'FORBIDDEN', message: 'You are not part of this session.' });
     }
     req.sessionRecord = session;
     return next();
   } catch (error) {
     console.error('Session load failed:', error.message);
-    return res.status(500).json({ error: 'SESSION_DB_ERROR', message: 'Unable to load that session.' });
+    return res
+      .status(500)
+      .json({ error: 'SESSION_DB_ERROR', message: 'Unable to load that session.' });
   }
 }
 
@@ -193,5 +250,5 @@ module.exports = {
   requireClassAccess,
   canAccessSession,
   canAccessRecording,
-  loadSession
+  loadSession,
 };

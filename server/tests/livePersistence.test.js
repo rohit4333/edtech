@@ -97,7 +97,7 @@ async function main() {
 
   /* Migration ships the service-only tables and safe participant policy. */
   const migrations = migrate.discover();
-  check(migrations.length === 11, 'eleven reviewed migrations are discovered');
+  check(migrations.length === 12, 'twelve reviewed migrations are discovered');
   const live = migrations.find(function (migration) {
     return migration.name === '0003_live_persistence.sql';
   });
@@ -209,6 +209,34 @@ async function main() {
       storage.sql.indexOf('s.trainer_id = auth.uid()') !== -1 &&
       storage.sql.indexOf("split_part(object_name, '/', 1)") !== -1,
     'recording object paths are scoped to their session id'
+  );
+  const profileStorage = migrations.find(function (migration) {
+    return migration.name === '0013_profile_images_storage.sql';
+  });
+  check(Boolean(profileStorage), 'private profile-images storage migration is present');
+  check(
+    profileStorage &&
+      profileStorage.sql.indexOf("('profile-images', 'profile-images', false)") !== -1 &&
+      profileStorage.sql.indexOf("bucket_id = 'profile-images'") !== -1,
+    'profile-images bucket is private and the policy is bucket-scoped'
+  );
+  const profilePolicyStart = profileStorage
+    ? profileStorage.sql.indexOf('create policy p_profile_images_owner_read')
+    : -1;
+  const profilePolicy =
+    profilePolicyStart === -1 ? '' : profileStorage.sql.slice(profilePolicyStart);
+  check(
+    profilePolicy.indexOf('to anon') === -1 &&
+      profilePolicy.indexOf("split_part(objects.name, '/', 1) = auth.uid()::text") !== -1 &&
+      profileStorage.sql.indexOf('user_metadata') === -1,
+    'profile pictures are owner-only and never read user-editable metadata'
+  );
+  check(
+    profileStorage &&
+      profileStorage.sql.indexOf('security definer') === -1 &&
+      profileStorage.sql.indexOf('create or replace function') === -1 &&
+      profileStorage.sql.indexOf('to authenticated') !== -1,
+    'profile image policy is an inline authenticated ownership check with no public helper'
   );
   const facade = fs.readFileSync(path.join(__dirname, '..', 'db', 'index.js'), 'utf8');
   check(
@@ -323,12 +351,12 @@ async function main() {
 
   const sql = migrate.buildSql(migrations);
   check(
-    (sql.match(/do \$mathify\$ begin/g) || []).length === 11,
-    'all eleven migrations are wrapped in checked transactions'
+    (sql.match(/do \$mathify\$ begin/g) || []).length === 12,
+    'all twelve migrations are wrapped in checked transactions'
   );
   check(
-    (sql.match(/Migration checksum changed/g) || []).length === 11,
-    'all eleven migrations carry checksum drift guards'
+    (sql.match(/Migration checksum changed/g) || []).length === 12,
+    'all twelve migrations carry checksum drift guards'
   );
   const kycMigration = migrations.find(function (migration) {
     return migration.name === '0006_trainer_onboarding_batches.sql';

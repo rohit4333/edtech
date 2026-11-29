@@ -27,6 +27,7 @@ const batchService = require('../services/batchService');
 const trainerOnboarding = require('../services/trainerOnboardingService');
 const trainerDocuments = require('../services/trainerDocumentService');
 const trainerAccess = require('../services/trainerAccessService');
+const kidDashboard = require('../services/kidDashboardService');
 const requireTrainerAccess = require('../middleware/trainerAccess');
 
 const router = express.Router();
@@ -54,6 +55,64 @@ async function sessionsFor(user) {
     return session.trainerId === user.id || user.role === 'founder';
   });
 }
+
+/* Live-session kid guidance. The student id comes only from the verified
+   session record, and the child's commercial/personal fields never leave the
+   kid-dashboard service. Pending trainers are already stopped by the router
+   gate above; a scheduled or ended session has no guidance surface. */
+async function kidGuideSession(req) {
+  const session = await db.findSession(req.params.sessionId);
+  if (!session) {
+    const error = new Error('This session no longer exists.');
+    error.code = 'KID_SESSION_NOT_FOUND';
+    error.status = 404;
+    throw error;
+  }
+  if (!auth.canAccessSession(req.user, session)) {
+    const error = new Error('That kid dashboard belongs to another session.');
+    error.code = 'KID_SESSION_DENIED';
+    error.status = 403;
+    throw error;
+  }
+  if (session.status !== 'live') {
+    const error = new Error('Kid guidance is only available while the session is live.');
+    error.code = 'KID_SESSION_NOT_LIVE';
+    error.status = 409;
+    throw error;
+  }
+  return session;
+}
+
+function kidGuideError(res, error) {
+  return res.status(error.status || 502).json({
+    error: error.code || 'KID_GUIDE_FAILED',
+    message: error.message || 'Kid guidance is unavailable.',
+  });
+}
+
+router.get('/sessions/:sessionId/kid-view', async function (req, res) {
+  try {
+    const session = await kidGuideSession(req);
+    res.json({ kidView: await kidDashboard.load(session) });
+  } catch (error) {
+    kidGuideError(res, error);
+  }
+});
+
+router.post('/sessions/:sessionId/kid-view/actions', async function (req, res) {
+  try {
+    const session = await kidGuideSession(req);
+    const planned = kidDashboard.planAction(req.body);
+    const event = await realtime.publish(session.id, planned.event, planned.payload);
+    res.json({
+      ok: true,
+      action: planned.payload,
+      seq: event && event.seq,
+    });
+  } catch (error) {
+    kidGuideError(res, error);
+  }
+});
 
 /* The guide facade returns a numeric currentStep. The API shape used by the
    unified canvas resolves that pointer to the matching index-bar row so a

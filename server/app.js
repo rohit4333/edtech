@@ -12,6 +12,7 @@ const logger = require('./services/logger');
 const rateLimit = require('./middleware/rateLimit');
 
 const authRoutes = require('./routes/auth');
+const profileRoutes = require('./routes/profile');
 const trainerRoutes = require('./routes/trainer');
 const studentRoutes = require('./routes/student');
 const sessionRoutes = require('./routes/sessions');
@@ -78,6 +79,9 @@ app.use('/api/webhooks/livekit', express.raw({ type: 'application/json', limit: 
 /* KYC images are uploaded as base64 JSON. Give this route its own larger
    limit while every other API body stays at 2 MB. */
 app.use('/api/trainer/onboarding/documents', express.json({ limit: '6mb' }));
+/* Profile pictures are capped at 1 MB of image bytes, but base64 JSON needs a
+   small allowance for the data-URL envelope. */
+app.use('/api/profile/picture', express.json({ limit: '2mb' }));
 app.use(express.json({ limit: '2mb' }));
 
 app.get('/api/health', function (req, res) {
@@ -109,6 +113,7 @@ app.get('/api/public/config', function (req, res) {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/profile', profileRoutes);
 app.use('/api/trainer', trainerRoutes);
 app.use('/api/student', studentRoutes);
 app.use('/api/sessions', sessionRoutes);

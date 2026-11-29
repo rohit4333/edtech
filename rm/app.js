@@ -371,7 +371,11 @@
       .then(function (data) {
         var view = data.dashboard || {};
         var profile = byId('profileName');
-        if (profile) profile.textContent = view.name || 'Relationship manager';
+        var identity = window.MATHIFY_PROFILE || window.MATHIFY_USER;
+        if (profile) {
+          profile.textContent =
+            (identity && identity.username) || view.name || 'Relationship manager';
+        }
         var stats = byId('rmStats');
         if (stats) {
           stats.innerHTML = '';

@@ -260,12 +260,17 @@
     return classroomApi
       .getSessionState(sessionId)
       .then(function (state) {
-        var name =
-          state &&
-          state.participants &&
-          state.participants.student &&
-          state.participants.student.name;
-        applyStudentName(name);
+        var student = state && state.participants && state.participants.student;
+        applyStudentName(student && (student.username || student.name));
+        if (
+          window.mathifyClassroomLiveKit &&
+          typeof window.mathifyClassroomLiveKit.setParticipants === 'function'
+        ) {
+          window.mathifyClassroomLiveKit.setParticipants(
+            state && state.participants,
+            (state && state.viewerRole) || viewerRole
+          );
+        }
         if (state && state.viewerRole) {
           viewerRole = state.viewerRole;
           window.MATHIFY_USER = window.MATHIFY_USER || { role: state.viewerRole };

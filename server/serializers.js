@@ -1,5 +1,6 @@
 /* Role-aware response builders. Student serializers never touch trainer_instructions. */
 const db = require('./db');
+const identityProfile = require('./services/identityProfileService');
 const payoutService = require('./services/payoutService');
 const attendancePolicy = require('./services/attendancePolicy');
 const mediaPermission = require('./services/mediaPermissionService');
@@ -103,12 +104,13 @@ function stripStudentRestrictedFields(value) {
   return stripTrainerOnlyFields(value, 'student');
 }
 
-/* Cross-role participant data is deliberately name-only. Contact details,
-   profile ids, job titles and business fields never cross the session boundary. */
+/* Cross-role participant data carries only the server-owned class identity:
+   display name, built-in avatar and a picture flag. Contact details, profile
+   ids, job titles, pay and storage paths never cross the session boundary. */
 function participant(userId) {
   const user = db.findUserById(userId);
   if (!user) return null;
-  return { name: user.name };
+  return identityProfile.participantView(user);
 }
 
 /* Subject is display/content selection only. Missing values are always math. */

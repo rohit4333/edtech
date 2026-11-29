@@ -38,6 +38,9 @@
     child: payGateDeck && $('[data-meter="child"] i', payGateDeck),
     trainer: payGateDeck && $('[data-meter="trainer"] i', payGateDeck),
   };
+  var kidGuideBtn = $('#kidGuideBtn');
+  var kidMirrorTimer = null;
+  var kidMirrorLoading = false;
 
   function parts(value) {
     if (!value) return null;
@@ -586,6 +589,75 @@
     $('#startClass').addEventListener('click', function (event) {
       openConnectPage(event.currentTarget, 'Opening the 1-on-1 classroom…');
     });
+
+  /* ------------------------------------------- live kid dashboard co-pilot */
+  function closeKidMirror() {
+    if (kidMirrorTimer) {
+      window.clearInterval(kidMirrorTimer);
+      kidMirrorTimer = null;
+    }
+    if (window.MathifyKidDashboard) window.MathifyKidDashboard.close();
+  }
+
+  function showKidGuideButton(session) {
+    if (!kidGuideBtn) return;
+    var live = Boolean(session && session.status === 'live');
+    kidGuideBtn.hidden = !live;
+    if (!live) closeKidMirror();
+  }
+
+  function refreshKidMirror() {
+    if (!activeSessionId || !api || !api.getKidDashboard || kidMirrorLoading) return;
+    if (!window.MathifyKidDashboard || !window.MathifyKidDashboard.isOpen()) return;
+    kidMirrorLoading = true;
+    api
+      .getKidDashboard(activeSessionId)
+      .then(function (view) {
+        if (view && window.MathifyKidDashboard) window.MathifyKidDashboard.setView(view);
+      })
+      .catch(function (error) {
+        if (error && error.code === 'KID_SESSION_NOT_LIVE') {
+          closeKidMirror();
+          showKidGuideButton(null);
+          if (window.toast) window.toast('Kid guidance closed because the session ended.');
+        }
+      })
+      .then(function () {
+        kidMirrorLoading = false;
+      });
+  }
+
+  function openKidMirror() {
+    if (!activeSessionId) {
+      if (window.toast) window.toast('Open a live class before guiding the kid dashboard.');
+      return;
+    }
+    if (!window.MathifyKidDashboard) return;
+    window.MathifyKidDashboard.open();
+    refreshKidMirror();
+    if (kidMirrorTimer) window.clearInterval(kidMirrorTimer);
+    kidMirrorTimer = window.setInterval(refreshKidMirror, 5000);
+  }
+
+  if (window.MathifyKidDashboard && kidGuideBtn) {
+    window.MathifyKidDashboard.mount({
+      root: '#kidMirror',
+      onGuide: function (action) {
+        if (!activeSessionId || !api || !api.guideKid) return;
+        api.guideKid(activeSessionId, action).catch(function (error) {
+          if (window.toast) {
+            window.toast(
+              error && error.code === 'KID_SESSION_NOT_LIVE'
+                ? 'Kid guidance ended with the session.'
+                : 'The kid view could not follow that click. Try again.'
+            );
+          }
+        });
+      },
+      onClose: closeKidMirror,
+    });
+    kidGuideBtn.addEventListener('click', openKidMirror);
+  }
 
   $$('[data-toast]').forEach(function (el) {
     el.addEventListener('click', function () {
@@ -1861,6 +1933,8 @@
       }
     } else if (event.event === 'session.ended' || event.event === 'session.auto_closed') {
       clearDeskWarning();
+      closeKidMirror();
+      showKidGuideButton(null);
       if (event.event === 'session.auto_closed') toast('Session closed at the scheduled end time.');
     }
   }
@@ -1955,6 +2029,7 @@
     activeSessionStartedAt = session.startsAt || session.scheduledAt || null;
     activeLinkMinutes = Number(session.durationMinutes) > 0 ? Number(session.durationMinutes) : 50;
     startSessionEventPolling(session.id);
+    showKidGuideButton(session);
     setText('#nextTime', fmtTime(session.startsAt) + ' · live 1:1');
     setText('#nextTopic', session.title);
     if (window.MathifySubjects && typeof window.MathifySubjects.setNextMeta === 'function') {
@@ -2023,7 +2098,11 @@
       '#greetingName',
       ((dashboard.trainer && dashboard.trainer.name) || 'Ananya').split(' ')[0]
     );
-    setText('#profileName', (dashboard.trainer && dashboard.trainer.name) || 'Trainer');
+    var identity = window.MATHIFY_PROFILE || window.MATHIFY_USER;
+    setText(
+      '#profileName',
+      (identity && identity.username) || (dashboard.trainer && dashboard.trainer.name) || 'Trainer'
+    );
     setText(
       '#subSessions',
       plural(total, 'session') + ' today · ' + taken + ' taken · ' + remaining + ' left'

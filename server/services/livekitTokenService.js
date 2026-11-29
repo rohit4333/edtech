@@ -44,7 +44,7 @@ function configuration() {
     apiSecret: apiSecret,
     url: url,
     websocketUrl: websocketUrl(url),
-    available: Boolean(apiKey && apiSecret && url)
+    available: Boolean(apiKey && apiSecret && url),
   };
 }
 
@@ -104,16 +104,21 @@ function peerFor(session, user) {
   return peerId ? peerRole + '-' + cleanId(peerId) : '';
 }
 
-function displayName(user, requested) {
-  const clean = String(requested == null ? '' : requested).trim().slice(0, 120);
-  if (clean) return clean;
-  return String((user && user.name) || (user && user.role) || 'Participant').slice(0, 120);
+/* The room label follows the server-owned class username. Browser-provided
+   participantName is ignored; only the dev-only direct-token path below uses a
+   literal caller value, and that path is disabled in production. */
+function displayName(user) {
+  const clean = String(
+    (user && user.username) || (user && user.name) || (user && user.role) || 'Participant'
+  ).trim();
+  return clean.slice(0, 120);
 }
 
 function baseRtc(session, user, options) {
   const opts = options || {};
   const observer = opts.observer === true || String(user && user.role) === 'founder';
-  const roomName = opts.preview === true ? previewRoom(session) : requestedRoom(session, opts.roomName);
+  const roomName =
+    opts.preview === true ? previewRoom(session) : requestedRoom(session, opts.roomName);
   const identity = identityFor(user);
   const expiresInSeconds = TOKEN_TTL_SECONDS;
   return {
@@ -123,14 +128,18 @@ function baseRtc(session, user, options) {
     channelName: roomName,
     identity: identity,
     uid: identity,
-    name: displayName(user, opts.participantName),
+    name: displayName(user),
     peerIdentity: peerFor(session, user),
     peerUid: peerFor(session, user),
     role: observer ? 'subscriber' : 'publisher',
     observer: observer,
-    viewerRole: observer ? 'founder' : (String(user && user.role) === 'student' ? 'student' : 'trainer'),
+    viewerRole: observer
+      ? 'founder'
+      : String(user && user.role) === 'student'
+        ? 'student'
+        : 'trainer',
     expiresAt: Math.floor(Date.now() / 1000) + expiresInSeconds,
-    expiresInSeconds: expiresInSeconds
+    expiresInSeconds: expiresInSeconds,
   };
 }
 
@@ -146,48 +155,58 @@ function issueSessionToken(session, user, options) {
       token: 'mock-livekit-token-' + rtc.identity,
       rtcToken: 'mock-livekit-token-' + rtc.identity,
       url: 'wss://livekit.mock.local',
-      livekitUrl: 'wss://livekit.mock.local'
+      livekitUrl: 'wss://livekit.mock.local',
     });
   }
 
   if (!settings.available) {
-    throw failure('LIVEKIT_NOT_CONFIGURED',
-      'Set LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET to issue tokens.', 503);
+    throw failure(
+      'LIVEKIT_NOT_CONFIGURED',
+      'Set LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET to issue tokens.',
+      503
+    );
   }
 
-  return loadSdk().then(function (sdk) {
-    const AccessToken = sdk && sdk.AccessToken;
-    if (typeof AccessToken !== 'function') {
-      throw failure('LIVEKIT_SDK_UNAVAILABLE', 'The LiveKit server SDK could not be loaded.', 503);
-    }
-    const token = new AccessToken(settings.apiKey, settings.apiSecret, {
-      identity: rtc.identity,
-      name: rtc.name,
-      ttl: TOKEN_TTL_SECONDS
+  return loadSdk()
+    .then(function (sdk) {
+      const AccessToken = sdk && sdk.AccessToken;
+      if (typeof AccessToken !== 'function') {
+        throw failure(
+          'LIVEKIT_SDK_UNAVAILABLE',
+          'The LiveKit server SDK could not be loaded.',
+          503
+        );
+      }
+      const token = new AccessToken(settings.apiKey, settings.apiSecret, {
+        identity: rtc.identity,
+        name: rtc.name,
+        ttl: TOKEN_TTL_SECONDS,
+      });
+      token.addGrant({
+        roomJoin: true,
+        room: rtc.roomName,
+        canPublish: !rtc.observer,
+        canSubscribe: true,
+        canPublishData: !rtc.observer,
+        canUpdateOwnMetadata: !rtc.observer,
+      });
+      /* v2 toJwt() is async and must be awaited. */
+      return token.toJwt();
+    })
+    .then(function (jwt) {
+      return Object.assign({}, rtc, {
+        mode: 'livekit',
+        mock: false,
+        token: jwt,
+        rtcToken: jwt,
+        url: settings.websocketUrl,
+        livekitUrl: settings.websocketUrl,
+      });
+    })
+    .catch(function (error) {
+      if (error && error.status) throw error;
+      throw failure('LIVEKIT_TOKEN_FAILED', 'Could not create the LiveKit token.', 502, error);
     });
-    token.addGrant({
-      roomJoin: true,
-      room: rtc.roomName,
-      canPublish: !rtc.observer,
-      canSubscribe: true,
-      canPublishData: !rtc.observer,
-      canUpdateOwnMetadata: !rtc.observer
-    });
-    /* v2 toJwt() is async and must be awaited. */
-    return token.toJwt();
-  }).then(function (jwt) {
-    return Object.assign({}, rtc, {
-      mode: 'livekit',
-      mock: false,
-      token: jwt,
-      rtcToken: jwt,
-      url: settings.websocketUrl,
-      livekitUrl: settings.websocketUrl
-    });
-  }).catch(function (error) {
-    if (error && error.status) throw error;
-    throw failure('LIVEKIT_TOKEN_FAILED', 'Could not create the LiveKit token.', 502, error);
-  });
 }
 
 /* Dev-only convenience for the standalone demo page: accepts the body values
@@ -216,39 +235,44 @@ function issueDirectToken(options) {
     identity: identity,
     name: participantName.slice(0, 120),
     expiresAt: Math.floor(Date.now() / 1000) + expiresInSeconds,
-    expiresInSeconds: expiresInSeconds
+    expiresInSeconds: expiresInSeconds,
   };
 
   if (base.mode === 'mock') {
-    return Promise.resolve(Object.assign({}, base, {
-      mock: true,
-      token: 'mock-livekit-token-' + identity,
-      rtcToken: 'mock-livekit-token-' + identity,
-      url: 'wss://livekit.mock.local',
-      livekitUrl: 'wss://livekit.mock.local'
-    }));
+    return Promise.resolve(
+      Object.assign({}, base, {
+        mock: true,
+        token: 'mock-livekit-token-' + identity,
+        rtcToken: 'mock-livekit-token-' + identity,
+        url: 'wss://livekit.mock.local',
+        livekitUrl: 'wss://livekit.mock.local',
+      })
+    );
   }
 
-  return loadSdk().then(function (sdk) {
-    const token = new sdk.AccessToken(settings.apiKey, settings.apiSecret, {
-      identity: identity,
-      name: base.name,
-      ttl: expiresInSeconds
+  return loadSdk()
+    .then(function (sdk) {
+      const token = new sdk.AccessToken(settings.apiKey, settings.apiSecret, {
+        identity: identity,
+        name: base.name,
+        ttl: expiresInSeconds,
+      });
+      token.addGrant({ roomJoin: true, room: roomName, canPublish: true, canSubscribe: true });
+      return token.toJwt();
+    })
+    .then(function (jwt) {
+      return Object.assign({}, base, {
+        mock: false,
+        token: jwt,
+        rtcToken: jwt,
+        url: settings.websocketUrl,
+        livekitUrl: settings.websocketUrl,
+      });
+    })
+    .catch(function (error) {
+      if (error && error.status) throw error;
+      throw failure('LIVEKIT_TOKEN_FAILED', 'Could not create the LiveKit token.', 502, error);
     });
-    token.addGrant({ roomJoin: true, room: roomName, canPublish: true, canSubscribe: true });
-    return token.toJwt();
-  }).then(function (jwt) {
-    return Object.assign({}, base, {
-      mock: false,
-      token: jwt,
-      rtcToken: jwt,
-      url: settings.websocketUrl,
-      livekitUrl: settings.websocketUrl
-    });
-  }).catch(function (error) {
-    if (error && error.status) throw error;
-    throw failure('LIVEKIT_TOKEN_FAILED', 'Could not create the LiveKit token.', 502, error);
-  });
 }
 
 /* Optional AI tutor dispatch. Never runs in mock mode, never on a founder
@@ -267,35 +291,45 @@ function dispatchAgent(session, rtc, options) {
   const settings = configuration();
   if (!settings.available) return Promise.resolve(skipped('NOT_CONFIGURED'));
 
-  return loadSdk().then(function (sdk) {
-    const AgentDispatchClient = sdk && sdk.AgentDispatchClient;
-    if (typeof AgentDispatchClient !== 'function') return skipped('SDK_TOO_OLD');
-    const client = new AgentDispatchClient(settings.url, settings.apiKey, settings.apiSecret);
+  return loadSdk()
+    .then(function (sdk) {
+      const AgentDispatchClient = sdk && sdk.AgentDispatchClient;
+      if (typeof AgentDispatchClient !== 'function') return skipped('SDK_TOO_OLD');
+      const client = new AgentDispatchClient(settings.url, settings.apiKey, settings.apiSecret);
 
-    /* createDispatch has no dedupe of its own. One AI tutor per session room. */
-    return Promise.resolve(client.listDispatch(rtc.roomName)).then(function (listed) {
-      const rows = Array.isArray(listed) ? listed
-        : (listed && Array.isArray(listed.agentDispatches) ? listed.agentDispatches : []);
-      const exists = rows.some(function (row) {
-        return String((row && row.agentName) || '') === agentName;
+      /* createDispatch has no dedupe of its own. One AI tutor per session room. */
+      return Promise.resolve(client.listDispatch(rtc.roomName)).then(function (listed) {
+        const rows = Array.isArray(listed)
+          ? listed
+          : listed && Array.isArray(listed.agentDispatches)
+            ? listed.agentDispatches
+            : [];
+        const exists = rows.some(function (row) {
+          return String((row && row.agentName) || '') === agentName;
+        });
+        if (exists) return { skipped: false, dispatched: false, reused: true };
+        return client
+          .createDispatch(rtc.roomName, agentName, {
+            metadata: JSON.stringify({
+              source: 'mathify',
+              sessionId: cleanId(session && session.id),
+            }),
+          })
+          .then(function (dispatch) {
+            return {
+              skipped: false,
+              dispatched: true,
+              reused: false,
+              id: String((dispatch && (dispatch.id || dispatch.dispatchId)) || ''),
+            };
+          });
       });
-      if (exists) return { skipped: false, dispatched: false, reused: true };
-      return client.createDispatch(rtc.roomName, agentName, {
-        metadata: JSON.stringify({ source: 'mathify', sessionId: cleanId(session && session.id) })
-      }).then(function (dispatch) {
-        return {
-          skipped: false,
-          dispatched: true,
-          reused: false,
-          id: String((dispatch && (dispatch.id || dispatch.dispatchId)) || '')
-        };
-      });
-    });
-  }).catch(function () {
-    /* Dispatch is an enhancement; a failed dispatch must not block the human
+    })
+    .catch(function () {
+      /* Dispatch is an enhancement; a failed dispatch must not block the human
        1:1 call. The client only sees a safe, generic status. */
-    return { skipped: true, dispatched: false, reused: false, reason: 'DISPATCH_FAILED' };
-  });
+      return { skipped: true, dispatched: false, reused: false, reason: 'DISPATCH_FAILED' };
+    });
 }
 
 module.exports = {
@@ -303,7 +337,8 @@ module.exports = {
   configuration,
   websocketUrl,
   loadSdk,
+  displayName,
   issueSessionToken,
   issueDirectToken,
-  dispatchAgent
+  dispatchAgent,
 };

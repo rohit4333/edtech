@@ -22,6 +22,7 @@ const requireTrainerAccess = require('../middleware/trainerAccess');
 const demoService = require('../services/demoService');
 const sessionTiming = require('../services/sessionTimingService');
 const cursorRelay = require('../services/cursorRelay');
+const identityProfile = require('../services/identityProfileService');
 
 const router = express.Router();
 
@@ -37,6 +38,37 @@ router.use(auth.requireClassAccess);
 router.get('/:sessionId/state', async function (req, res) {
   const state = await serializers.toSessionState(req.sessionRecord, req.user);
   return res.json({ state: state });
+});
+
+/* Role-scoped picture delivery for the live camera deck. The participant key is
+   resolved from the verified session record, never from a browser user id. */
+router.get('/:sessionId/participants/:participant/photo', async function (req, res, next) {
+  const participant = String(req.params.participant || '');
+  if (participant !== 'trainer' && participant !== 'student') {
+    return res.status(400).json({
+      error: 'INVALID_PARTICIPANT',
+      message: 'Use trainer or student.',
+    });
+  }
+  try {
+    const userId =
+      participant === 'trainer' ? req.sessionRecord.trainerId : req.sessionRecord.studentId;
+    const user = await db.findUserById(userId);
+    const photo = await identityProfile.readPicture(user);
+    if (!photo) {
+      return res.status(404).json({
+        error: 'PROFILE_PHOTO_NOT_FOUND',
+        message: 'No picture is uploaded.',
+      });
+    }
+    res.set('Cache-Control', 'no-store');
+    return res.type(photo.mimeType).send(photo.buffer);
+  } catch (error) {
+    return res.status(error.status || 502).json({
+      error: error.code || 'PROFILE_PHOTO_FAILED',
+      message: error.message || 'Profile picture could not be loaded.',
+    });
+  }
 });
 
 /* Camera-check room only. It never writes presence or starts the clock: the
@@ -159,6 +191,7 @@ const SHARED_EVENTS = [
   'planner.updated',
   'whiteboard.page.added',
   'whiteboard.strokes.appended',
+  'kid.guided',
 ];
 /* The five-minute class-end ping is a staff cue only. It stays in the durable
    outbox for the trainer desk, but the browser-safe events route never releases

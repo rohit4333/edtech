@@ -855,8 +855,13 @@
         renderTrophies(data && data.dashboard);
         hydrateSubject(data && data.dashboard);
         var profileName = document.getElementById('profileName');
+        var identity = window.MATHIFY_PROFILE || window.MATHIFY_USER;
         var student = data && data.dashboard && data.dashboard.student;
-        if (profileName && student && student.name) profileName.textContent = student.name;
+        if (profileName && identity && identity.username) {
+          profileName.textContent = identity.username;
+        } else if (profileName && student && student.name) {
+          profileName.textContent = student.name;
+        }
         var recordings = data && data.dashboard && data.dashboard.recordings;
         if (!Array.isArray(recordings) || !recordings.length) return;
         var recording = recordings[0];

@@ -132,6 +132,20 @@
     renderAccessMenu();
   }
 
+  function applySelfProfile(profile) {
+    if (!profile) return;
+    setText('#selfName', profile.username || 'You');
+    setText('#selfInitials', profile.initials || initials(profile.username));
+    var initialsNode = $('#selfInitials');
+    if (initialsNode && initialsNode.style)
+      initialsNode.style.backgroundColor = profile.avatarColor;
+    var photo = $('#selfAvatar');
+    if (photo) {
+      photo.hidden = !profile.hasProfilePicture;
+      if (profile.hasProfilePicture) photo.src = '/api/profile/photo';
+    }
+  }
+
   function setMenuState(id, on, label, title) {
     var button = $(id);
     if (!button) return;
@@ -434,14 +448,22 @@
     var key = state.subject === 'coding' || state.subject === 'english' ? state.subject : 'math';
     setText('#connectSubject', '1:1 · ' + SUBJECT_LABELS[key]);
 
-    var trainerName =
-      state.participants && state.participants.trainer && state.participants.trainer.name;
-    var studentName =
-      state.participants && state.participants.student && state.participants.student.name;
-    var peerName = role === 'student' ? trainerName : studentName;
+    var peerRole = role === 'student' ? 'trainer' : 'student';
+    var peer = state.participants && state.participants[peerRole];
+    var peerName = peer && (peer.username || peer.name);
     if (peerName) {
       setText('#peerName', peerName);
-      setText('#peerInitials', initials(peerName));
+      setText('#peerInitials', peer && peer.initials ? peer.initials : initials(peerName));
+    }
+    if (window.mathifyIdentity && peer) {
+      window.mathifyIdentity.applyParticipant({
+        participant: peer,
+        sessionId: sessionId,
+        role: peerRole,
+        labelNode: $('#peerName'),
+        initialsNode: $('#peerInitials'),
+        photoNode: $('#peerAvatar'),
+      });
     }
     applyMediaPermission(state.mediaPermissions);
     applyReactionPermission(state.reactionPermissions);
@@ -1229,6 +1251,12 @@
 
   function init() {
     applyRole();
+    window.addEventListener('mathify:profile', function (event) {
+      applySelfProfile(event && event.detail);
+    });
+    if (window.mathifyIdentity && window.mathifyIdentity.profile()) {
+      applySelfProfile(window.mathifyIdentity.profile());
+    }
     bindControls();
     bindAccessMenu();
     bindCameraLook();

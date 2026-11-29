@@ -36,6 +36,7 @@
     networkReady: false,
     networkReason: 'Run the connection speed check before class.',
     peerLabel: '',
+    participants: null,
     handlers: null,
   };
 
@@ -55,10 +56,17 @@
     setMediaControlsLocked: setMediaControlsLocked,
     setNetworkReady: setNetworkReady,
     setObserverOptIn: setObserverOptIn,
+    setParticipants: setParticipants,
     reaffirmMedia: reaffirmMedia,
     setStatus: status,
     getState: getState,
   };
+
+  if (window.addEventListener) {
+    window.addEventListener('mathify:profile', function () {
+      applyIdentityLabels();
+    });
+  }
 
   function sdk() {
     var client = window.LivekitClient;
@@ -162,16 +170,148 @@
     return String(participant.identity) === String(state.peerIdentity);
   }
 
+  function selfRole() {
+    return state.viewerRole === 'student' ? 'student' : 'trainer';
+  }
+
+  function peerRole() {
+    return selfRole() === 'student' ? 'trainer' : 'student';
+  }
+
+  function peerDisplayName() {
+    var peer = state.participants && state.participants[peerRole()];
+    return peer && (peer.username || peer.name);
+  }
+
+  function setAttr(node, name) {
+    if (node) node.setAttribute(name, '');
+  }
+
+  function clearIdentityAttrs(tile) {
+    if (!tile) return;
+    [
+      'data-profile-self-tile',
+      'data-profile-peer-tile',
+      'data-profile-self-label',
+      'data-profile-self-initials',
+      'data-profile-self-photo',
+      'data-profile-peer-label',
+      'data-profile-peer-initials',
+      'data-profile-peer-photo',
+    ].forEach(function (name) {
+      Array.prototype.forEach.call(tile.querySelectorAll('[' + name + ']'), function (node) {
+        node.removeAttribute(name);
+      });
+    });
+    tile.removeAttribute('data-profile-self-tile');
+    tile.removeAttribute('data-profile-peer-tile');
+  }
+
+  /* The two PiP tiles are role-labelled in markup for the trainer view. When a
+     child views the same classroom, the server-verified viewer role swaps the
+     identity contracts so click-to-edit always follows the signed-in person. */
+  function applyIdentityLabels() {
+    var nodes = state.nodes;
+    if (!nodes) return;
+    var localTile = selfRole() === 'trainer' ? nodes.localTile : nodes.remoteTile;
+    var remoteTile = selfRole() === 'trainer' ? nodes.remoteTile : nodes.localTile;
+    clearIdentityAttrs(nodes.localTile);
+    clearIdentityAttrs(nodes.remoteTile);
+    setAttr(localTile, 'data-profile-self-tile');
+    setAttr(remoteTile, 'data-profile-peer-tile');
+
+    var self = state.participants && state.participants[selfRole()];
+    var peer = state.participants && state.participants[peerRole()];
+    var selfInitials = localTile && localTile.querySelector('.dock-initials');
+    var selfPhoto = localTile && localTile.querySelector('.identity-deck-img');
+    var selfLabel =
+      localTile &&
+      (localTile.querySelector('[data-call-self-label]') || localTile.querySelector('b'));
+    if (selfInitials) {
+      setAttr(selfInitials, 'data-profile-self-initials');
+      setAttr(selfInitials, 'data-profile-identity');
+      selfInitials.setAttribute('data-profile-identity', 'self');
+    }
+    if (selfPhoto) {
+      setAttr(selfPhoto, 'data-profile-self-photo');
+      selfPhoto.setAttribute('data-profile-identity', 'self');
+    }
+    if (selfLabel) {
+      setAttr(selfLabel, 'data-profile-self-label');
+      selfLabel.setAttribute('data-profile-identity', 'self');
+    }
+
+    var peerInitials = remoteTile && remoteTile.querySelector('.dock-initials');
+    var peerPhoto = remoteTile && remoteTile.querySelector('.identity-deck-img');
+    var peerLabelNode =
+      remoteTile &&
+      (remoteTile.querySelector('[data-call-peer-label]') || remoteTile.querySelector('b'));
+    if (peerInitials) {
+      setAttr(peerInitials, 'data-profile-peer-initials');
+      peerInitials.setAttribute('data-profile-identity', 'peer');
+    }
+    if (peerPhoto) {
+      setAttr(peerPhoto, 'data-profile-peer-photo');
+      peerPhoto.setAttribute('data-profile-identity', 'peer');
+    }
+    if (peerLabelNode) {
+      setAttr(peerLabelNode, 'data-profile-peer-label');
+      peerLabelNode.setAttribute('data-profile-identity', 'peer');
+    }
+
+    if (window.mathifyIdentity && typeof window.mathifyIdentity.applyParticipant === 'function') {
+      if (peer) {
+        window.mathifyIdentity.applyParticipant({
+          participant: peer,
+          sessionId: state.sessionId,
+          role: peerRole(),
+          labelNode: peerLabelNode,
+          initialsNode: peerInitials,
+          photoNode: peerPhoto,
+        });
+      }
+      var own = window.mathifyIdentity.profile();
+      if (own) {
+        window.mathifyIdentity.applyParticipant({
+          participant: own,
+          labelNode: selfLabel,
+          initialsNode: selfInitials,
+        });
+        if (selfPhoto) {
+          selfPhoto.hidden = !own.hasProfilePicture;
+          if (own.hasProfilePicture) selfPhoto.src = '/api/profile/photo';
+        }
+      } else if (self) {
+        window.mathifyIdentity.applyParticipant({
+          participant: self,
+          labelNode: selfLabel,
+          initialsNode: selfInitials,
+        });
+      }
+    }
+    state.peerLabel = peerDisplayName() || '';
+  }
+
+  function setParticipants(participants, viewerRole) {
+    state.participants = participants || null;
+    if (viewerRole === 'student' || viewerRole === 'trainer') state.viewerRole = viewerRole;
+    applyIdentityLabels();
+    restorePeerLabel();
+  }
+
   function labelPeer() {
     var node = state.nodes && state.nodes.peerLabel;
     if (!node) return;
     if (!state.peerLabel) state.peerLabel = node.textContent;
-    if (state.peerIdentity) node.textContent = 'Peer ' + state.peerIdentity;
+    if (state.peerIdentity) {
+      node.textContent = peerDisplayName() ? peerDisplayName() : 'Peer ' + state.peerIdentity;
+    }
   }
 
   function restorePeerLabel() {
     var node = state.nodes && state.nodes.peerLabel;
-    if (node && state.peerLabel) node.textContent = state.peerLabel;
+    if (!node) return;
+    node.textContent = state.peerLabel || peerDisplayName() || 'Class member';
   }
 
   function on(room, event, handler) {
@@ -895,6 +1035,7 @@
     }
     state.cameraLook = null;
     state.nodes = findNodes();
+    applyIdentityLabels();
     bindPipCameraLook();
     bind();
     syncButtons();

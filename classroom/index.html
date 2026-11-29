@@ -1519,13 +1519,27 @@ Explain the garden plan in 60 seconds. Name the main idea, give one detail, and 
             <div class="pip-body">
               <div
                 class="dock-tile dock-trainer cam-on"
+                data-profile-self-tile
                 data-media-frame
                 data-speaking="false"
                 data-muted="false"
                 data-audio="on"
                 title="Trainer camera"
               >
-                <span class="dock-initials" aria-hidden="true">AR</span>
+                <img
+                  class="identity-deck-img"
+                  data-profile-self-photo
+                  data-profile-identity="self"
+                  hidden
+                  alt=""
+                />
+                <span
+                  class="dock-initials"
+                  data-profile-self-initials
+                  data-profile-identity="self"
+                  aria-hidden="true"
+                  >AR</span
+                >
                 <div
                   class="pip-video"
                   data-call-video="local"
@@ -1558,17 +1572,31 @@ Explain the garden plan in 60 seconds. Name the main idea, give one detail, and 
                 >
                   Look
                 </button>
-                <b>You</b>
+                <b data-profile-self-label data-profile-identity="self">You</b>
               </div>
               <div
                 class="dock-tile dock-student"
+                data-profile-peer-tile
                 data-media-frame
                 data-speaking="false"
                 data-muted="false"
                 data-audio="on"
                 title="Student camera"
               >
-                <span class="dock-initials" aria-hidden="true">IV</span>
+                <img
+                  class="identity-deck-img"
+                  data-profile-peer-photo
+                  data-profile-identity="peer"
+                  hidden
+                  alt=""
+                />
+                <span
+                  class="dock-initials"
+                  data-profile-peer-initials
+                  data-profile-identity="peer"
+                  aria-hidden="true"
+                  >IV</span
+                >
                 <div class="pip-video" data-call-video="remote" aria-hidden="true"></div>
                 <span class="rtc-speaking" id="peerPipSpeaking" hidden>Speaking</span>
                 <span class="dock-audio">
@@ -1584,7 +1612,9 @@ Explain the garden plan in 60 seconds. Name the main idea, give one detail, and 
                     ><i></i
                   ></span>
                 </span>
-                <b data-call-peer-label>Ishaan</b>
+                <b data-call-peer-label data-profile-peer-label data-profile-identity="peer"
+                  >Ishaan</b
+                >
               </div>
             </div>
             <div class="camera-look pip-look-panel" id="pipLookPanel" hidden>
@@ -3532,5 +3562,6 @@ Explain the garden plan in 60 seconds. Name the main idea, give one detail, and 
     <script src="smartGuide.js"></script>
     <script src="../shared/cursorRelay.js"></script>
     <script src="../shared/cursorSetup.js"></script>
+    <script src="../shared/profileIdentity.js"></script>
   </body>
 </html>
