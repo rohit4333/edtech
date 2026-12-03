@@ -825,3 +825,12 @@ body.board-open .engagement-layer {
 body.board-shared .stage {
   display: none;
 }
+/* A live quiz owns the screen. The board stays mounted and open underneath, so
+   the whiteboard returns untouched when the quiz exits; it must not sit above
+   the quiz controls while a question is being answered. */
+body.quiz-live .full-board {
+  display: none !important;
+}
+body.board-shared.quiz-live .stage {
+  display: flex;
+}

@@ -15,6 +15,7 @@ const subjectCatalog = require('./services/subjectCatalog');
 const subjectService = require('./services/subjectService');
 const questionTotals = require('./services/questionTotals');
 const temporaryPlannerFixture = require('./services/temporaryPlannerFixture');
+const roomVariantService = require('./services/roomVariantService');
 const appPolicy = require('./config/policy.json');
 
 /* Explicit student boundary: hidden trainer guidance is never serialized. */
@@ -525,6 +526,19 @@ async function toSessionState(session, user) {
     trainerActiveSeconds: minimumQuota.trainerCountedSeconds,
     timerRunning: presenceSnapshot.trainerTimerRunning === true,
   });
+  /* Room skin is chosen for the child's session, not for the trainer's day.
+     Both viewers receive the same variant; the weekly pair only ever has two
+     entries, and the child's sessions that week alternate between them. */
+  let roomVariant = null;
+  try {
+    roomVariant = await roomVariantService.forSession(session, {
+      loadSessions: function () {
+        return db.listSessionsForUser({ role: 'student', id: session.studentId });
+      },
+    });
+  } catch (error) {
+    roomVariant = roomVariantService.fallbackForSession(session);
+  }
   /* The same counted quota drives the room cue and the trainer pay gate. */
   timing.minimumQuota = minimumQuota;
   timing.minimumQuotaReached = minimumQuota.reached === true;
@@ -533,6 +547,9 @@ async function toSessionState(session, user) {
   const state = {
     id: session.id,
     subject: subject,
+    /* Cosmetic only. No permission, pay, identity or quiz data is derived
+       from this key; the client maps the enums to local design tokens. */
+    roomVariant: roomVariant,
     status: session.status,
     currentPage: session.currentPage,
     boardVersion: session.board.version,

@@ -730,7 +730,15 @@ async function main() {
     );
     assert.strictEqual(JSON.stringify(safeEvents.body.events).indexOf(hintGrant.body.hint), -1);
 
-    const studentPayout = await request('GET', '/api/trainer/payouts/2026-11', undefined, student);
+    /* A founder penalty belongs to the month it is recorded in, so read the
+       statement for the current period instead of a hard-coded month. */
+    const payoutPeriod = new Date().toISOString().slice(0, 7);
+    const studentPayout = await request(
+      'GET',
+      '/api/trainer/payouts/' + payoutPeriod,
+      undefined,
+      student
+    );
     assert.strictEqual(studentPayout.status, 403);
 
     const smokePenalty = await request(
@@ -741,7 +749,7 @@ async function main() {
     );
     assert.strictEqual(smokePenalty.status, 200);
 
-    const payout = await request('GET', '/api/trainer/payouts/2026-11', undefined, trainer);
+    const payout = await request('GET', '/api/trainer/payouts/' + payoutPeriod, undefined, trainer);
     assert.strictEqual(payout.status, 200);
     assert.strictEqual(typeof payout.body.payout.amount.value, 'number');
     assert.strictEqual(payout.body.payout.amount.currency, 'INR');

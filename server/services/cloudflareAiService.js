@@ -25,7 +25,7 @@ function settings() {
     accountId: String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim(),
     apiToken: String(process.env.CLOUDFLARE_API_TOKEN || '').trim(),
     model: String(process.env.CLOUDFLARE_MODEL || DEFAULT_MODEL).trim() || DEFAULT_MODEL,
-    timeoutMs: configuredTimeout > 0 ? configuredTimeout : DEFAULT_TIMEOUT_MS
+    timeoutMs: configuredTimeout > 0 ? configuredTimeout : DEFAULT_TIMEOUT_MS,
   };
 }
 
@@ -35,8 +35,12 @@ function isConfigured() {
 }
 
 function endpoint(current) {
-  return 'https://api.cloudflare.com/client/v4/accounts/' + current.accountId +
-    '/ai/run/' + current.model;
+  return (
+    'https://api.cloudflare.com/client/v4/accounts/' +
+    current.accountId +
+    '/ai/run/' +
+    current.model
+  );
 }
 
 /** Tolerant JSON cleanup: strips fences and trailing commas, never throws. */
@@ -93,7 +97,9 @@ function normalizeGenerated(generated, jsonOnly) {
 
 async function callCloudflare(current, systemContent, userContent, options) {
   const controller = new AbortController();
-  const timer = setTimeout(function () { controller.abort(); }, current.timeoutMs);
+  const timer = setTimeout(function () {
+    controller.abort();
+  }, current.timeoutMs);
   const call = options || {};
   const generation = {};
   if (Number.isFinite(call.temperature)) generation.temperature = call.temperature;
@@ -103,42 +109,56 @@ async function callCloudflare(current, systemContent, userContent, options) {
     const body = {
       messages: [
         { role: 'system', content: systemContent },
-        { role: 'user', content: userContent }
-      ]
+        { role: 'user', content: userContent },
+      ],
     };
-    Object.keys(generation).forEach(function (key) { body[key] = generation[key]; });
+    Object.keys(generation).forEach(function (key) {
+      body[key] = generation[key];
+    });
 
     const response = await fetch(endpoint(current), {
       method: 'POST',
       headers: {
         Authorization: 'Bearer ' + current.apiToken,
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
       },
       body: JSON.stringify(body),
-      signal: controller.signal
+      signal: controller.signal,
     });
 
     const bodyText = await response.text();
     if (!response.ok) {
-      throw problem('Cloudflare Workers AI returned HTTP ' + response.status + '.',
-        'CLOUDFLARE_REQUEST_FAILED', 502);
+      throw problem(
+        'Cloudflare Workers AI returned HTTP ' + response.status + '.',
+        'CLOUDFLARE_REQUEST_FAILED',
+        502
+      );
     }
 
     const envelope = safeParseJSON(bodyText);
     if (!envelope) {
-      throw problem('Cloudflare Workers AI response was not valid JSON.',
-        'CLOUDFLARE_INVALID_JSON', 502);
+      throw problem(
+        'Cloudflare Workers AI response was not valid JSON.',
+        'CLOUDFLARE_INVALID_JSON',
+        502
+      );
     }
     if (envelope.success === false) {
       const detail = envelope.errors && envelope.errors[0] && envelope.errors[0].message;
-      throw problem(detail || 'Cloudflare Workers AI request failed.',
-        'CLOUDFLARE_REQUEST_FAILED', 502);
+      throw problem(
+        detail || 'Cloudflare Workers AI request failed.',
+        'CLOUDFLARE_REQUEST_FAILED',
+        502
+      );
     }
 
     const generated = extractGenerated(envelope);
     if (generated === undefined || generated === null) {
-      throw problem('Cloudflare Workers AI response had no text result.',
-        'CLOUDFLARE_EMPTY_RESULT', 502);
+      throw problem(
+        'Cloudflare Workers AI response had no text result.',
+        'CLOUDFLARE_EMPTY_RESULT',
+        502
+      );
     }
     return generated;
   } catch (error) {
@@ -166,17 +186,23 @@ async function generateAIResponse(systemPrompt, userPrompt, options) {
      deterministic null fallback. */
   const safeFallback = callOptions.allowFallback !== false && !config.isProduction;
   const jsonOnly = callOptions.jsonOnly !== false;
-  const systemContent = String(systemPrompt || '') + (jsonOnly
-    ? '\n\n' + JSON_ONLY_INSTRUCTION
-    : '');
+  const systemContent =
+    String(systemPrompt || '') + (jsonOnly ? '\n\n' + JSON_ONLY_INSTRUCTION : '');
   const userContent = String(userPrompt || '');
   const image = callOptions.image || null;
-  const live = alternates.enabled();
+  /* Normally the alternates only run in live Supabase/production. A caller can
+     explicitly opt in with forceProviders when it has a genuinely optional,
+     non-critical job (the room skin) and wants the configured keys used even in
+     local mode. The deterministic test path never passes this flag. */
+  const live = alternates.enabled() || callOptions.forceProviders === true;
 
   if ((!current.accountId || !current.apiToken) && !live) {
     if (!safeFallback) {
-      throw problem('CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are required.',
-        'CLOUDFLARE_NOT_CONFIGURED', 503);
+      throw problem(
+        'CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are required.',
+        'CLOUDFLARE_NOT_CONFIGURED',
+        503
+      );
     }
     warnMissing();
     return null;
@@ -195,9 +221,9 @@ async function generateAIResponse(systemPrompt, userPrompt, options) {
             user: userContent,
             maxOutputTokens: callOptions.maxOutputTokens || 600,
             temperature: callOptions.temperature,
-            seed: callOptions.seed
+            seed: callOptions.seed,
           });
-        }
+        },
       });
     }
     if (alternates.geminiConfigured()) {
@@ -210,9 +236,9 @@ async function generateAIResponse(systemPrompt, userPrompt, options) {
             image: image,
             maxOutputTokens: callOptions.maxOutputTokens || 2048,
             temperature: callOptions.temperature,
-            seed: callOptions.seed
+            seed: callOptions.seed,
           });
-        }
+        },
       });
     }
     if (!image && alternates.groqConfigured()) {
@@ -224,9 +250,9 @@ async function generateAIResponse(systemPrompt, userPrompt, options) {
             user: userContent,
             maxOutputTokens: callOptions.maxOutputTokens || 2048,
             temperature: callOptions.temperature,
-            seed: callOptions.seed
+            seed: callOptions.seed,
           });
-        }
+        },
       });
     }
   }
@@ -235,9 +261,9 @@ async function generateAIResponse(systemPrompt, userPrompt, options) {
     run: function () {
       return callCloudflare(current, systemContent, userContent, {
         temperature: callOptions.temperature,
-        seed: callOptions.seed
+        seed: callOptions.seed,
       });
-    }
+    },
   });
 
   let lastError = null;
@@ -272,5 +298,5 @@ module.exports = {
   settings: settings,
   endpoint: endpoint,
   DEFAULT_MODEL: DEFAULT_MODEL,
-  JSON_ONLY_INSTRUCTION: JSON_ONLY_INSTRUCTION
+  JSON_ONLY_INSTRUCTION: JSON_ONLY_INSTRUCTION,
 };

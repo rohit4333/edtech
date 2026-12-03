@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="codingIde.css" />
     <link rel="stylesheet" href="englishWorkspace.css" />
     <link rel="stylesheet" href="../shared/fullBoard.css" />
+    <link rel="stylesheet" href="roomVariants.css" />
   </head>
   <body>
     <a class="skip" href="#paper">Skip to whiteboard</a>
@@ -2524,6 +2525,53 @@ Explain the garden plan in 60 seconds. Name the main idea, give one detail, and 
               <button
                 type="button"
                 class="trainer-only"
+                id="boardPrevPage"
+                aria-label="Previous whiteboard page"
+                title="Previous page"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d="M15 6l-6 6 6 6"></path>
+                </svg>
+              </button>
+              <span
+                class="board-page-indicator"
+                id="boardPageIndicator"
+                role="status"
+                aria-live="polite"
+                >Page 1 of 1</span
+              >
+              <button
+                type="button"
+                class="trainer-only"
+                id="boardPageNext"
+                aria-label="Next whiteboard page"
+                title="Next page"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d="M9 6l6 6-6 6"></path>
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="trainer-only"
                 id="boardNextPage"
                 aria-label="Add whiteboard page"
                 title="New page"
@@ -2543,13 +2591,6 @@ Explain the garden plan in 60 seconds. Name the main idea, give one detail, and 
                 </svg>
                 <span class="board-action-label">New page</span>
               </button>
-              <span
-                class="board-page-indicator"
-                id="boardPageIndicator"
-                role="status"
-                aria-live="polite"
-                >Page 1 of 1</span
-              >
             </span>
             <button
               type="button"
@@ -3540,6 +3581,7 @@ Explain the garden plan in 60 seconds. Name the main idea, give one detail, and 
 
     <script src="../shared/sessionKeepalive.js"></script>
     <script src="../shared/sessionAlerts.js"></script>
+    <script src="roomVariants.js"></script>
     <script src="api.js"></script>
     <script src="canvasStore.js"></script>
     <script

@@ -116,6 +116,7 @@
     if (
       name !== 'planner.updated' &&
       name !== 'whiteboard.page.added' &&
+      name !== 'whiteboard.page.focused' &&
       name !== 'whiteboard.strokes.appended'
     )
       return;
@@ -136,6 +137,14 @@
       dispatchCanvasEvent('mathify:whiteboard-page', {
         sessionId: active,
         page: safeClone(page, 0),
+      });
+      return;
+    }
+    if (name === 'whiteboard.page.focused') {
+      dispatchCanvasEvent('mathify:whiteboard-page-focus', {
+        sessionId: active,
+        pageId: typeof payload.pageId === 'string' ? payload.pageId : null,
+        payload: safeClone(payload, 0),
       });
       return;
     }

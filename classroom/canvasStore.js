@@ -339,6 +339,10 @@
       sessionId = nextSessionId;
       ordered = rawPages.map(normalizePage).filter(Boolean);
       reindex();
+      /* The server's latest focus wins so a reload lands on the page the room
+         is showing. A malformed or stale id falls back to the last page. */
+      var preferred = data && typeof data.currentPageId === 'string' ? data.currentPageId : null;
+      if (preferred && findInternal(preferred)) currentPageId = preferred;
       if (!findInternal(currentPageId) && ordered.length)
         currentPageId = ordered[ordered.length - 1].id;
       if (!findInternal(currentPageId)) currentPageId = null;

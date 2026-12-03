@@ -251,18 +251,26 @@
     return delta;
   }
 
+  function pageNumber(pageId) {
+    var id = pageId == null ? currentPageId() : String(pageId);
+    for (var i = 0; i < pages.length; i += 1) {
+      if (pages[i] && pages[i].id === id) return i + 1;
+    }
+    return currentPage && currentPage.number ? currentPage.number : 1;
+  }
+
   function syncPageIndicator() {
     var indicator = document.getElementById('boardPageIndicator');
     if (!indicator) return;
-    var at = -1;
-    for (var i = 0; i < pages.length; i += 1) {
-      if (pages[i] && pages[i].id === currentPageId()) {
-        at = i;
-        break;
-      }
-    }
-    var number = currentPage && currentPage.number ? currentPage.number : at >= 0 ? at + 1 : 1;
+    /* The visible number follows the list position. A page loaded from the
+       server has no stored `number`, and a stale one must never make the deck
+       say "Page 1 of 1" while a second page is active. */
+    var number = pageNumber(currentPageId());
     indicator.textContent = 'Page ' + number + ' of ' + (pages.length || 1);
+    var prev = document.getElementById('boardPrevPage');
+    var next = document.getElementById('boardPageNext');
+    if (prev) prev.disabled = number <= 1;
+    if (next) next.disabled = number >= (pages.length || 1);
   }
 
   /* Rebuild items from the ordered delta log. Erase keeps removed strokes in a
@@ -852,8 +860,14 @@
     if (!trainer || !sharing || !sessionId || !api || typeof api.pushBoardInk !== 'function') {
       return Promise.resolve(false);
     }
+    /* The page id is the canonical route. The legacy numeric `page` stays on
+       every payload for older readers, but the student follows this id so a
+       stroke can never be merged onto whichever page happened to be open. */
+    var pageId = currentPageId();
+    var payload = Object.assign({}, extra || {}, { pageId: pageId });
+    if (pageId) payload.page = pageNumber(pageId);
     return api
-      .pushBoardInk(sessionId, Object.assign({ type: type }, extra || {}))
+      .pushBoardInk(sessionId, Object.assign({ type: type }, payload))
       .then(function () {
         return true;
       })
@@ -880,7 +894,7 @@
     var now = Date.now();
     if (!force && now - lastViewPush < 180) return;
     lastViewPush = now;
-    push('view', { view: viewPayload(), page: 1 });
+    push('view', { view: viewPayload() });
   }
 
   /* A move or resize is expressed as erase-then-draw with the same ids so the
@@ -1006,6 +1020,35 @@
     replayPage(currentPage);
   }
 
+  /* A student's board follows the trainer's active page. The trainer never
+     follows a remote page; their own canvas stays exactly where they left it. */
+  function focusRemotePage(pageId) {
+    var id = String(pageId || '');
+    if (!id) return null;
+    var page = findPage(id);
+    if (!page) {
+      page = { id: id, number: pages.length + 1, quizId: null, deltas: [], local: false };
+      pages.push(page);
+      pageDeltas[id] = pageDeltas[id] || [];
+      recycleBins[id] = recycleBins[id] || {};
+    }
+    if (currentPageId() !== id) {
+      currentPage = page;
+      replayPage(page);
+    }
+    return page;
+  }
+
+  /* The empty placeholder exists only so a brand-new board has a canvas. Once
+     a durable server page arrives it must never appear as a phantom page. */
+  function dropEmptyLocalPages(keepId) {
+    pages = pages.filter(function (page) {
+      if (!page || !page.local || page.id === keepId) return true;
+      var log = pageDeltas[page.id];
+      return Array.isArray(log) && log.length > 0;
+    });
+  }
+
   function applyRemotePage(page) {
     var normalized = normalizePage(page);
     if (!normalized) return;
@@ -1021,7 +1064,11 @@
       pageDeltas[normalized.id] = normalized.deltas.slice();
       recycleBins[normalized.id] = recycleBins[normalized.id] || {};
     }
-    if (!currentPage || currentPage.id === normalized.id) {
+    if (!trainer && sharing && normalized.id !== currentPageId()) {
+      dropEmptyLocalPages(normalized.id);
+      currentPage = existing || normalized;
+      replayPage(currentPage);
+    } else if (!currentPage || currentPage.id === normalized.id) {
       currentPage = existing || normalized;
       replayPage(currentPage);
     }
@@ -1035,6 +1082,13 @@
     if (!page) {
       page = { id: id, number: pages.length + 1, quizId: null, deltas: [], local: false };
       pages.push(page);
+    }
+    /* If the page-added event was missed, the first durable stroke still pulls
+       a shared student off the empty local placeholder. Later strokes must not
+       drag them back from a page the trainer has already left. */
+    if (!trainer && sharing && currentPageId() !== id && (!currentPage || currentPage.local)) {
+      focusRemotePage(id);
+      page = findPage(id) || page;
     }
     var log = pageDeltas[id] || (pageDeltas[id] = []);
     var added = false;
@@ -1396,7 +1450,7 @@
       redraw();
       if (!laserFrame) laserFrame = requestAnimationFrame(fadeLasers);
       releasePointer(event);
-      push('laser', { laser: { points: trail.points, duration: trail.duration }, page: 1 });
+      push('laser', { laser: { points: trail.points, duration: trail.duration } });
       return;
     }
     if (!active || (event && event.pointerId !== pointerId)) return;
@@ -1411,7 +1465,7 @@
     recordDelta(itemDrawDelta(completed));
     redraw();
     releasePointer(event);
-    push('stroke', { ink: completed, page: 1 });
+    push('stroke', { ink: completed });
   }
   canvas.addEventListener('pointerup', finish);
   canvas.addEventListener('pointercancel', finish);
@@ -1574,7 +1628,7 @@
   });
 
   function pushBoardSnapshot() {
-    push('snapshot', Object.assign({ page: 1 }, snapshotPayload()));
+    push('snapshot', snapshotPayload());
   }
 
   function undoBoard() {
@@ -1747,7 +1801,7 @@
       imageCache = {};
       imageCount = 0;
       redraw();
-      push('clear', { page: 1 });
+      push('clear');
     });
 
   /* ------------------------------------------- one fixed natural-ratio rule
@@ -1851,7 +1905,7 @@
               ' added' +
               (sharing ? ' and shared with your student.' : ' to your board.')
           );
-          return push('image', { image: record.image, page: 1 });
+          return push('image', { image: record.image });
         });
       })
       .catch(function (error) {
@@ -2156,11 +2210,9 @@
                     : 'Question placed on your board; it will share when Share is on.'
                 );
               }
-              return push('snapshot', Object.assign({ page: 1 }, snapshotPayload())).then(
-                function () {
-                  return true;
-                }
-              );
+              return push('snapshot', snapshotPayload()).then(function () {
+                return true;
+              });
             });
           });
         });
@@ -2293,10 +2345,13 @@
   }
 
   function setSharing(next, announce, persist) {
-    if (!trainer || sharing === next) return Promise.resolve();
+    if (sharing === next) return Promise.resolve();
     sharing = next;
     if (!sharing) hideTrainerPointer();
     syncShareButton();
+    /* The child mirrors the server flag so remote pages and strokes can move
+       their view. Only the trainer may write the flag back. */
+    if (!trainer) return Promise.resolve();
     /* Server events mirror state; only a direct board control writes it back,
        so the front desk and full board share one authority without a loop. */
     var state =
@@ -2305,7 +2360,7 @@
         : Promise.resolve();
     return state
       .then(function () {
-        if (sharing) return push('snapshot', Object.assign({ page: 1 }, snapshotPayload()));
+        if (sharing) return push('snapshot', snapshotPayload());
         return false;
       })
       .catch(function (error) {
@@ -2524,9 +2579,34 @@
     if (!laserFrame) laserFrame = requestAnimationFrame(fadeLasers);
   }
 
+  function inkDelta(ink) {
+    if (!ink || typeof ink !== 'object') return null;
+    var delta = {
+      id: ink.id || nextDeltaId('ink'),
+      op: 'draw',
+      tool: ink.tool || 'pen',
+      color: ink.color || 'ink',
+      weight: ink.weight || 'normal',
+      points: Array.isArray(ink.points) ? clonePoints(ink.points) : [],
+    };
+    if (ink.image && typeof ink.image === 'object') delta.image = ink.image;
+    return delta;
+  }
+
+  function clearPage(pageId) {
+    if (!pageId) return;
+    var page = findPage(pageId);
+    if (!page) return;
+    pageDeltas[pageId] = [];
+    page.deltas = [];
+  }
+
   function applyInk(event) {
     var payload = event.payload || {};
-    if (payload.page && payload.page !== 1) return;
+    var remotePageId = payload.pageId != null ? String(payload.pageId) : null;
+    /* Sharing means the child follows the trainer, not a numeric page guess.
+       Without a page id the legacy numeric contract still works. */
+    if (!trainer && sharing && remotePageId) focusRemotePage(remotePageId);
     if (payload.type === 'view') {
       applyView(payload.view);
       return;
@@ -2536,15 +2616,22 @@
       return;
     }
     if (payload.type === 'stroke' && payload.ink) {
-      /* The durable page event may already have replayed this delta. */
-      var inkId = payload.ink.id;
-      if (
-        !inkId ||
-        !items.some(function (item) {
-          return itemId(item) === String(inkId);
-        })
-      ) {
-        items.push({ kind: 'stroke', ink: payload.ink });
+      if (remotePageId) {
+        /* Store it on the real page before replaying, so switching pages does
+           not throw the stroke away and the durable event can dedupe by id. */
+        var delta = inkDelta(payload.ink);
+        if (delta) applyRemoteStrokes(remotePageId, [delta]);
+      } else {
+        /* The durable page event may already have replayed this delta. */
+        var inkId = payload.ink.id;
+        if (
+          !inkId ||
+          !items.some(function (item) {
+            return itemId(item) === String(inkId);
+          })
+        ) {
+          items.push({ kind: 'stroke', ink: payload.ink });
+        }
       }
     } else if (payload.type === 'image' && payload.image) {
       var imageId = payload.image.id;
@@ -2568,6 +2655,18 @@
           return { kind: 'stroke', ink: ink };
         });
       }
+      if (remotePageId) {
+        var page = findPage(remotePageId);
+        if (page) {
+          var rebuilt = items
+            .map(function (item) {
+              return itemDrawDelta(item);
+            })
+            .filter(Boolean);
+          pageDeltas[remotePageId] = rebuilt;
+          page.deltas = rebuilt;
+        }
+      }
       selection = [];
       redoStack = [];
       deleteUndo = [];
@@ -2576,9 +2675,13 @@
       else redraw();
       return;
     } else if (payload.type === 'clear') {
-      items = [];
-      imageCache = {};
-      imageCount = 0;
+      var targetId = remotePageId || currentPageId();
+      clearPage(targetId);
+      if (!targetId || currentPageId() === targetId) {
+        items = [];
+        imageCache = {};
+        imageCount = 0;
+      }
     } else return;
     selection = [];
     redoStack = [];
@@ -2597,11 +2700,10 @@
           since = event.seq;
           if (event.event === 'board.shared') {
             var shared = Boolean(event.payload && event.payload.shared);
-            if (trainer) {
-              /* The front desk may have changed it; keep this chip and push()
-                 guard on the same server-owned value. */
-              syncSharing(shared);
-            } else {
+            /* The front desk may have changed it; keep this chip, the child's
+               follow flag and push() guard on the same server-owned value. */
+            syncSharing(shared);
+            if (!trainer) {
               document.body.classList.toggle('board-shared', shared);
               if (shared) open();
               else close();
@@ -2630,6 +2732,49 @@
       addPage(null);
     });
 
+  var pageIndex = function (pageId) {
+    var id = pageId == null ? currentPageId() : String(pageId);
+    for (var i = 0; i < pages.length; i += 1) {
+      if (pages[i] && pages[i].id === id) return i;
+    }
+    return -1;
+  };
+
+  /* Paging is a focus change, not a new page. The server relays the chosen page
+     id so the child follows the trainer without receiving any board content. */
+  function publishPageFocus(pageId) {
+    var api = window.mathifyClassroomApi;
+    if (!sessionId || !api || typeof api.focusWhiteboardPage !== 'function') return;
+    Promise.resolve(api.focusWhiteboardPage(sessionId, pageId)).catch(function () {
+      /* The local turn still stands; a later stroke re-announces the page. */
+    });
+  }
+
+  function turnPage(step) {
+    if (!trainer) return;
+    var index = pageIndex();
+    var target = index < 0 ? null : pages[index + step];
+    if (!target) return;
+    currentPage = target;
+    replayPage(target);
+    syncPageIndicator();
+    var store = canvasStore();
+    if (store && typeof store.setCurrent === 'function') store.setCurrent(target.id);
+    publishPageFocus(target.id);
+    say('Page ' + (index + step + 1) + ' of ' + pages.length);
+  }
+
+  var prevPageBtn = document.getElementById('boardPrevPage');
+  if (prevPageBtn)
+    prevPageBtn.addEventListener('click', function () {
+      turnPage(-1);
+    });
+  var pageStepBtn = document.getElementById('boardPageNext');
+  if (pageStepBtn)
+    pageStepBtn.addEventListener('click', function () {
+      turnPage(1);
+    });
+
   function realtimeSession(detail) {
     if (!detail || typeof detail !== 'object') return null;
     var value =
@@ -2651,6 +2796,18 @@
     applyRemotePage(page);
   });
 
+  window.addEventListener('mathify:whiteboard-page-focus', function (event) {
+    var detail = event && event.detail;
+    var value = realtimeSession(detail);
+    if (!value || !sessionId || value !== String(sessionId)) return;
+    var payload = detail.payload || detail;
+    var pageId = payload.pageId || payload.page_id || (detail.page && pageKey(detail.page));
+    /* Only a shared child follows; the trainer's own canvas never jumps. */
+    if (trainer || !sharing || !pageId) return;
+    focusRemotePage(pageId);
+    syncPageIndicator();
+  });
+
   window.addEventListener('mathify:whiteboard-strokes', function (event) {
     var detail = event && event.detail;
     var value = realtimeSession(detail);
@@ -2662,6 +2819,32 @@
     applyRemoteStrokes(pageId, strokes);
   });
 
+  /* A brand-new session starts with no server page. The trainer creates the
+     first durable page before drawing, so the very first stroke is saved just
+     like every later page instead of living only in the browser. */
+  function ensureDurablePage(store, loadedPages) {
+    if (!trainer || !store || typeof store.addPage !== 'function') return Promise.resolve(null);
+    if (Array.isArray(loadedPages) && loadedPages.length) return Promise.resolve(null);
+    return Promise.resolve(store.addPage(null))
+      .then(function (page) {
+        var normalized = normalizePage(page);
+        if (!normalized) return null;
+        dropEmptyLocalPages(normalized.id);
+        if (!findPage(normalized.id)) {
+          pages.push(normalized);
+          pageDeltas[normalized.id] = normalized.deltas.slice();
+          recycleBins[normalized.id] = recycleBins[normalized.id] || {};
+        }
+        currentPage = normalized;
+        replayPage(currentPage);
+        return normalized;
+      })
+      .catch(function (error) {
+        say('The first board page could not be saved: ' + ((error && error.message) || 'offline'));
+        return null;
+      });
+  }
+
   function initializePages() {
     if (pagesHydrated) return;
     var store = canvasStore();
@@ -2672,7 +2855,8 @@
     pagesHydrated = true;
     Promise.resolve(store.init(sessionId))
       .then(function (result) {
-        hydratePages(Array.isArray(result) ? result : (result && result.pages) || []);
+        var loadedPages = Array.isArray(result) ? result : (result && result.pages) || [];
+        hydratePages(loadedPages);
         var active = typeof store.current === 'function' ? store.current() : null;
         if (active && pageKey(active)) {
           var preferred = normalizePage(active);
@@ -2691,6 +2875,7 @@
             }
           });
         }
+        return ensureDurablePage(store, loadedPages);
       })
       .catch(function () {
         hydratePages([]);

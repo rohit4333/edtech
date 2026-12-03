@@ -60,7 +60,9 @@ const suites = [
   'tests/passwordFlow.test.js',
   'tests/adminAudit.test.js',
   'tests/fullBoard.test.js',
+  'tests/quizShare.test.js',
   'tests/unifiedCanvas.test.js',
+  'tests/roomVariants.test.js',
   'tests/asyncLoginRehash.test.js',
   'tests/alternateAiProviders.test.js',
   'tests/livekitEgress.test.js',
@@ -109,7 +111,9 @@ for (const suite of suites) {
   const result = spawnSync(process.execPath, [suite], {
     cwd: root,
     stdio: 'inherit',
-    env: process.env,
+    /* The room-skin generator may use real provider keys in local mode. Tests
+       must stay deterministic and offline, so force the fallback path. */
+    env: Object.assign({}, process.env, { MATHIFY_TEST: '1', ROOM_VARIANT_AI: 'off' }),
   });
   if (result.error) {
     console.error('Unable to run ' + suite + ': ' + result.error.message);

@@ -190,6 +190,7 @@ const SHARED_EVENTS = [
   'participant.left',
   'planner.updated',
   'whiteboard.page.added',
+  'whiteboard.page.focused',
   'whiteboard.strokes.appended',
   'kid.guided',
 ];
@@ -421,6 +422,11 @@ function cleanInkStroke(value) {
     weight: BOARD_WEIGHTS.has(value.weight) ? value.weight : 'normal',
     points: points,
   };
+  /* The id keeps the live cue and the durable page delta idempotent on the
+     child. It is a generated board id, never a question or answer key. */
+  if (typeof value.id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(value.id)) {
+    ink.id = value.id;
+  }
   /* Shape geometry is two endpoints; the shape name is allowlisted so no free
      form teaching text or hidden field can ride along with the ink. */
   if (BOARD_SHAPES.has(value.tool)) ink.shape = value.tool;
@@ -573,7 +579,14 @@ router.get('/:sessionId/cursor', function (req, res) {
 router.post('/:sessionId/board/ink', auth.requireRole('trainer', 'founder'), function (req, res) {
   const body = req.body || {};
   const type = String(body.type || '');
-  const page = Math.min(3, Math.max(1, Number(body.page) || 1));
+  const page = Math.min(200, Math.max(1, Number(body.page) || 1));
+  /* Page ids are the real route for dynamic whiteboard pages. The numeric
+     `page` field is kept for older readers and remains clamped. */
+  const pageId =
+    typeof body.pageId === 'string' && /^[A-Za-z0-9_-]{1,120}$/.test(body.pageId)
+      ? body.pageId
+      : null;
+  const route = pageId ? { page: page, pageId: pageId } : { page: page };
   let payload = null;
 
   if (type === 'stroke') {
@@ -583,7 +596,7 @@ router.post('/:sessionId/board/ink', auth.requireRole('trainer', 'founder'), fun
         .status(422)
         .json({ error: 'INVALID_INK', message: 'A drawable stroke is required.' });
     }
-    payload = { type: 'stroke', ink: ink, page: page };
+    payload = Object.assign({ type: 'stroke', ink: ink }, route);
   } else if (type === 'snapshot') {
     const items = Array.isArray(body.items)
       ? body.items.slice(0, 300).map(cleanSnapshotItem).filter(Boolean)
@@ -596,19 +609,21 @@ router.post('/:sessionId/board/ink', auth.requireRole('trainer', 'founder'), fun
               return { kind: 'stroke', ink: ink };
             })
         : [];
-    payload = {
-      type: 'snapshot',
-      items: items,
-      /* Legacy readers only understand the strokes field. */
-      strokes: items
-        .filter(function (item) {
-          return item.kind === 'stroke';
-        })
-        .map(function (item) {
-          return item.ink;
-        }),
-      page: page,
-    };
+    payload = Object.assign(
+      {
+        type: 'snapshot',
+        items: items,
+        /* Legacy readers only understand the strokes field. */
+        strokes: items
+          .filter(function (item) {
+            return item.kind === 'stroke';
+          })
+          .map(function (item) {
+            return item.ink;
+          }),
+      },
+      route
+    );
     const view = cleanView(body.view);
     if (view) payload.view = view;
   } else if (type === 'image') {
@@ -619,9 +634,9 @@ router.post('/:sessionId/board/ink', auth.requireRole('trainer', 'founder'), fun
         message: 'Use a PNG, JPEG or WEBP image under 1.5 MB.',
       });
     }
-    payload = { type: 'image', image: image, page: page };
+    payload = Object.assign({ type: 'image', image: image }, route);
   } else if (type === 'clear') {
-    payload = { type: 'clear', page: page };
+    payload = Object.assign({ type: 'clear' }, route);
   } else if (type === 'laser') {
     const laser = cleanLaserTrail(body.laser);
     if (!laser) {
@@ -629,7 +644,7 @@ router.post('/:sessionId/board/ink', auth.requireRole('trainer', 'founder'), fun
         .status(422)
         .json({ error: 'INVALID_LASER', message: 'A bounded laser trail is required.' });
     }
-    payload = { type: 'laser', laser: laser, page: page };
+    payload = Object.assign({ type: 'laser', laser: laser }, route);
   } else if (type === 'view') {
     const view = cleanView(body.view);
     if (!view) {
@@ -637,7 +652,7 @@ router.post('/:sessionId/board/ink', auth.requireRole('trainer', 'founder'), fun
         .status(422)
         .json({ error: 'INVALID_VIEW', message: 'A normalised board view is required.' });
     }
-    payload = { type: 'view', view: view, page: page };
+    payload = Object.assign({ type: 'view', view: view }, route);
   } else {
     return res.status(422).json({ error: 'INVALID_INK_TYPE', message: 'Unknown board action.' });
   }
@@ -738,11 +753,69 @@ router.patch(
   }
 );
 
+/* Paging a shared board is a focus event, not new content. Staff choose a page
+   that already exists; the child follows the same id. Nothing but ids and an
+   ordinal crosses the wire, so no ink or quiz material leaks. */
+router.patch(
+  '/:sessionId/whiteboard/current-page',
+  auth.requireRole('trainer', 'founder'),
+  async function (req, res, next) {
+    try {
+      const body = req.body || {};
+      const pageId =
+        typeof body.pageId === 'string' && PLAIN_ID.test(body.pageId) ? body.pageId : null;
+      if (!pageId) {
+        return res.status(400).json({
+          error: 'INVALID_PAGE_ID',
+          message: 'pageId must be a plain id string.',
+        });
+      }
+      const pages = await db.getWhiteboardPages(req.sessionRecord.id);
+      const list = Array.isArray(pages) ? pages : [];
+      const index = list.findIndex(function (page) {
+        return page && (String(page.page_id || '') === pageId || String(page.id || '') === pageId);
+      });
+      if (index === -1) {
+        return res
+          .status(404)
+          .json({ error: 'PAGE_NOT_FOUND', message: 'Whiteboard page not found.' });
+      }
+      const event = await realtime.publish(req.sessionRecord.id, 'whiteboard.page.focused', {
+        sessionId: req.sessionRecord.id,
+        pageId: pageId,
+        pageNumber: index + 1,
+        totalPages: list.length,
+      });
+      return res.json({ ok: true, seq: event.seq, pageId: pageId, totalPages: list.length });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
 router.get('/:sessionId/whiteboard/pages', async function (req, res, next) {
   try {
     const pages = await db.getWhiteboardPages(req.sessionRecord.id);
+    const list = Array.isArray(pages) ? pages : [];
+    /* A reload must land on the page the trainer is actually showing, not
+       whichever page happens to be newest. The focus is the last page event in
+       the same bounded window the classroom already polls. */
+    let currentPageId = null;
+    try {
+      const events = await realtime.forSession(req.sessionRecord.id, 0, 200);
+      (Array.isArray(events) ? events : []).forEach(function (message) {
+        const name = message && message.event;
+        if (name !== 'whiteboard.page.added' && name !== 'whiteboard.page.focused') return;
+        const payload = (message && message.payload) || {};
+        const id =
+          payload.pageId || (payload.page && (payload.page.page_id || payload.page.id)) || null;
+        if (typeof id === 'string' && id) currentPageId = id;
+      });
+    } catch (error) {
+      currentPageId = null;
+    }
     res.set('Cache-Control', 'no-store');
-    return res.json({ pages: Array.isArray(pages) ? pages : [] });
+    return res.json({ pages: list, currentPageId: currentPageId });
   } catch (error) {
     return next(error);
   }

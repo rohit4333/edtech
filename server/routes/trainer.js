@@ -749,6 +749,9 @@ router.post('/sessions/:sessionId/quiz/launch', auth.loadSession, async function
         : null;
       session.quiz.attempts = [];
       session.quiz.reveals = [];
+      /* Live option selections are transient per question. A relaunch starts a
+         fresh round, so a stale 'A selected' must not survive into it. */
+      session.quiz.liveSelections = {};
       (session.quiz.questions || []).forEach(function (question) {
         question.conceptId = conceptId;
         question.concept_id = conceptId;
@@ -760,6 +763,30 @@ router.post('/sessions/:sessionId/quiz/launch', auth.loadSession, async function
       questionCount: updated.quiz.questions.length,
       currentQuestionId: updated.quiz.currentQuestionId,
     });
+    return res.json({ session: serializers.toTrainerSession(updated) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+/* Closing the quiz is a shared state change, not a local tab action. The child
+   receives quiz.ended and stops waiting on a question the trainer abandoned. */
+router.post('/sessions/:sessionId/quiz/end', auth.loadSession, async function (req, res, next) {
+  try {
+    const session = req.sessionRecord;
+    const wasLive = session.quiz.status === 'live';
+    if (wasLive) {
+      session.quiz.status = 'ended';
+      session.quiz.phase = 'complete';
+      session.quiz.endedAt = new Date().toISOString();
+      session.quiz.endedBy = req.user.id;
+    }
+    const updated = wasLive
+      ? await db.updateSession(session.id, function () {
+          return session;
+        })
+      : session;
+    if (wasLive) realtime.publish(updated.id, 'quiz.ended', {});
     return res.json({ session: serializers.toTrainerSession(updated) });
   } catch (error) {
     return next(error);

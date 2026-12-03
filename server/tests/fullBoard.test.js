@@ -101,6 +101,28 @@ async function main() {
     );
     ok(stroke.status === 200, 'trainer ink is accepted');
 
+    const routedStroke = await request(
+      'POST',
+      '/api/sessions/' + SESSION + '/board/ink',
+      {
+        type: 'stroke',
+        page: 2,
+        pageId: 'wpage_sync_1',
+        ink: {
+          id: 'ink_sync_1',
+          tool: 'pen',
+          color: 'ink',
+          weight: 'normal',
+          points: [
+            [0.25, 0.25],
+            [0.75, 0.75],
+          ],
+        },
+      },
+      trainer
+    );
+    ok(routedStroke.status === 200, 'trainer ink on a dynamic whiteboard page is accepted');
+
     const shape = await request(
       'POST',
       '/api/sessions/' + SESSION + '/board/ink',
@@ -121,6 +143,61 @@ async function main() {
       trainer
     );
     ok(shape.status === 200, 'every grouped maths shape is accepted on the shared board');
+
+    /* Paging a shared board is a focus change, not new ink. The trainer picks a
+       page that already exists; the child follows the same id, and a student
+       can never move the room. */
+    const secondPage = await request(
+      'PATCH',
+      '/api/sessions/' + SESSION + '/whiteboard/next-page',
+      {},
+      trainer
+    );
+    const pagedId =
+      secondPage.body && secondPage.body.page
+        ? secondPage.body.page.page_id || secondPage.body.page.id
+        : null;
+    ok(
+      secondPage.status === 200 && typeof pagedId === 'string' && pagedId.length > 0,
+      'the trainer can add a durable page to the shared board'
+    );
+    const studentPage = await request(
+      'PATCH',
+      '/api/sessions/' + SESSION + '/whiteboard/current-page',
+      { pageId: pagedId },
+      student
+    );
+    ok(studentPage.status === 403, 'a student cannot move the shared board to another page');
+    const missingPage = await request(
+      'PATCH',
+      '/api/sessions/' + SESSION + '/whiteboard/current-page',
+      { pageId: 'wpage_missing' },
+      trainer
+    );
+    ok(missingPage.status === 404, 'paging to a page the server does not own is refused');
+    const focusedPage = await request(
+      'PATCH',
+      '/api/sessions/' + SESSION + '/whiteboard/current-page',
+      { pageId: pagedId },
+      trainer
+    );
+    ok(
+      focusedPage.status === 200 &&
+        focusedPage.body.pageId === pagedId &&
+        Number(focusedPage.body.totalPages) >= 1 &&
+        Number(focusedPage.body.seq) > 0,
+      'the trainer page turn is accepted and sequenced'
+    );
+    const restoredFocus = await request(
+      'GET',
+      '/api/sessions/' + SESSION + '/whiteboard/pages',
+      undefined,
+      student
+    );
+    ok(
+      restoredFocus.status === 200 && restoredFocus.body.currentPageId === pagedId,
+      'a reloaded child reads the server-owned focused page instead of the newest page'
+    );
 
     const badImage = await request(
       'POST',
@@ -248,6 +325,16 @@ async function main() {
       ink.length >= 6,
       'each board action, laser cue and viewport change appears as a session-scoped event'
     );
+    const focusEvent = (events.body.events || []).find(function (event) {
+      return event.event === 'whiteboard.page.focused';
+    });
+    ok(
+      focusEvent &&
+        focusEvent.payload.pageId === pagedId &&
+        Number(focusEvent.payload.pageNumber) >= 1 &&
+        !/answer|correct|hint|stroke|ink/i.test(JSON.stringify(focusEvent.payload)),
+      'the child receives only the page id and ordinal when the trainer turns the page'
+    );
 
     const thick = ink.find(function (event) {
       return event.payload && event.payload.ink && event.payload.ink.tool === 'highlighter';
@@ -255,6 +342,17 @@ async function main() {
     ok(
       thick && thick.payload.ink.color === 'violet' && thick.payload.ink.weight === 'bold',
       'the expanded colour palette and stroke thickness reach the student'
+    );
+    const routed = ink.find(function (event) {
+      return event.payload && event.payload.ink && event.payload.ink.id === 'ink_sync_1';
+    });
+    ok(
+      routed &&
+        routed.payload.pageId === 'wpage_sync_1' &&
+        Number(routed.payload.page) === 2 &&
+        routed.payload.ink.id === 'ink_sync_1' &&
+        !/answer|correct|hint/i.test(JSON.stringify(routed.payload)),
+      'the stroke keeps its page id and stable id so the child can dedupe and route it'
     );
     const shaped = ink.find(function (event) {
       return event.payload && event.payload.ink && event.payload.ink.tool === 'star';
@@ -443,6 +541,7 @@ async function main() {
     const classroom = readAsset('classroom/index.html');
     const classroomApp = readAsset('classroom/app.js');
     const sessionJs = readAsset('classroom/session.js');
+    const realtimeJs = readAsset('classroom/realtime.js');
     const plannerJs = readAsset('lms/planner.js');
     const compactFullBoardCss = fullBoardCss.replace(/\s*([{}:;,])\s*/g, '$1').replace(/;}/g, '}');
     ok(
@@ -480,7 +579,7 @@ async function main() {
           fullBoardJs
         ) &&
         /syncSharing:\s*syncSharing/.test(fullBoardJs) &&
-        /event\.event === 'board\.shared'[\s\S]{0,220}if \(trainer\)[\s\S]{0,160}syncSharing\(shared\)/.test(
+        /event\.event === 'board\.shared'[\s\S]{0,500}syncSharing\(shared\);[\s\S]{0,300}if \(!trainer\)/.test(
           fullBoardJs
         ) &&
         classroomApp.indexOf('board.syncSharing(sharing)') !== -1 &&
@@ -531,13 +630,13 @@ async function main() {
       'the eraser deletes whole drawn strokes and empty canvas keeps the compact select cursor'
     );
     ok(
-      fullBoardJs.indexOf("push('stroke', { ink: completed, page: 1 })") !== -1 &&
-        fullBoardJs.indexOf("push('image', { image: record.image, page: 1 })") !== -1 &&
-        fullBoardJs.indexOf("push('clear', { page: 1 })") !== -1 &&
+      fullBoardJs.indexOf("push('stroke', { ink: completed })") !== -1 &&
+        fullBoardJs.indexOf("push('image', { image: record.image })") !== -1 &&
+        fullBoardJs.indexOf("push('clear')") !== -1 &&
         fullBoardJs.indexOf('function pushBoardSnapshot()') !== -1 &&
-        fullBoardJs.indexOf("push('view', { view: viewPayload(), page: 1 })") !== -1 &&
+        fullBoardJs.indexOf("push('view', { view: viewPayload() })") !== -1 &&
         fullBoardJs.indexOf(
-          "push('laser', { laser: { points: trail.points, duration: trail.duration }, page: 1 })"
+          "push('laser', { laser: { points: trail.points, duration: trail.duration } })"
         ) !== -1 &&
         fullBoardJs.indexOf('view: viewPayload()') !== -1 &&
         fullBoardJs.indexOf('function applyView(view)') !== -1 &&
@@ -545,6 +644,48 @@ async function main() {
         fullBoardJs.indexOf("payload.type === 'view'") !== -1 &&
         fullBoardJs.indexOf("payload.type === 'laser'") !== -1,
       'every trainer board action, including zoom, pan and laser cues, has a student-facing transport'
+    );
+    ok(
+      fullBoardJs.indexOf('function pageNumber(pageId)') !== -1 &&
+        fullBoardJs.indexOf('pageNumber(currentPageId())') !== -1 &&
+        fullBoardJs.indexOf('var pageId = currentPageId();') !== -1 &&
+        fullBoardJs.indexOf('payload.page = pageNumber(pageId)') !== -1,
+      'the visible page indicator and legacy numeric route follow the real page id'
+    );
+    ok(
+      fullBoardJs.indexOf('function turnPage(step)') !== -1 &&
+        fullBoardJs.indexOf("document.getElementById('boardPrevPage')") !== -1 &&
+        fullBoardJs.indexOf("document.getElementById('boardPageNext')") !== -1 &&
+        fullBoardJs.indexOf('function publishPageFocus(pageId)') !== -1 &&
+        fullBoardJs.indexOf('mathify:whiteboard-page-focus') !== -1 &&
+        classroom.indexOf('id="boardPrevPage"') !== -1 &&
+        classroom.indexOf('id="boardPageNext"') !== -1 &&
+        realtimeJs.indexOf("name !== 'whiteboard.page.focused'") !== -1 &&
+        realtimeJs.indexOf("'mathify:whiteboard-page-focus'") !== -1,
+      'the trainer can return to an earlier page and the shared child follows the focus event'
+    );
+    ok(
+      fullBoardJs.indexOf('function inkDelta(ink)') !== -1 &&
+        fullBoardJs.indexOf('id: ink.id || nextDeltaId') !== -1 &&
+        fullBoardJs.indexOf('function focusRemotePage(pageId)') !== -1 &&
+        fullBoardJs.indexOf('function dropEmptyLocalPages(keepId)') !== -1 &&
+        fullBoardJs.indexOf('function ensureDurablePage(store, loadedPages)') !== -1 &&
+        fullBoardJs.indexOf('return ensureDurablePage(store, loadedPages);') !== -1 &&
+        fullBoardJs.indexOf('payload.page !== 1') === -1 &&
+        fullBoardJs.indexOf(
+          'if (!trainer && sharing && remotePageId) focusRemotePage(remotePageId);'
+        ) !== -1 &&
+        fullBoardJs.indexOf('applyRemoteStrokes(remotePageId, [delta])') !== -1,
+      'live ink follows the canonical page id and the first page is made durable before drawing'
+    );
+    ok(
+      /function setSharing\(next, announce, persist\)[\s\S]{0,400}if \(!trainer\) return Promise\.resolve\(\);/.test(
+        fullBoardJs
+      ) &&
+        /event\.event === 'board\.shared'[\s\S]{0,400}syncSharing\(shared\);[\s\S]{0,220}if \(!trainer\)/.test(
+          fullBoardJs
+        ),
+      'the child mirrors the shared flag before following the trainer page'
     );
     ok(
       classroom.indexOf('<div class="full-board-tools" role="toolbar"') !== -1 &&
@@ -968,8 +1109,7 @@ async function main() {
         fullBoardJs.indexOf('x: Math.max(0, 0.97 - w)') !== -1 &&
         fullBoardJs.indexOf('y: 0.035') !== -1 &&
         fullBoardJs.indexOf('hasImage') !== -1 &&
-        fullBoardJs.indexOf("push('snapshot', Object.assign({ page: 1 }, snapshotPayload()))") !==
-          -1 &&
+        fullBoardJs.indexOf("push('snapshot', snapshotPayload())") !== -1 &&
         fullBoardJs.indexOf('queueQuestionText: function (question)') !== -1 &&
         fullBoardJs.indexOf('{ open: false, silent: true }') !== -1,
       'a themed top-right question card carries its own image and one whole-board snapshot'

@@ -236,7 +236,7 @@ async function main() {
   );
 
   /* --------------------------------------------------- wrong-answer payload */
-  const reveal = section(sessionJs, 'function paintReveal()', '\n  }');
+  const reveal = section(sessionJs, 'function paintReveal(options)', '\n  }');
   equal(
     (sessionJs.match(/onWrongAnswer\s*\(/g) || []).length,
     1,

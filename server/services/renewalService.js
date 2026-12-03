@@ -24,14 +24,18 @@ function keyFor(parentId, step) {
   return 'renewal:' + parentId + ':' + step;
 }
 
-async function claimStep(parentId, step) {
-  const claim = await Promise.resolve(
-    db.claimReminder(keyFor(parentId, step), {
-      kind: 'renewal_reminder',
-      parentId: parentId,
-      step: step,
-    })
-  );
+async function claimStep(parentId, step, now) {
+  /* Record the clock the check was given, not a second wall-clock read: spaced
+     reminders and the injected-time tests must agree on the same timestamp. In
+     production `check()` passes Date.now(), so this keeps live behaviour. */
+  const at = Number(now);
+  const payload = {
+    kind: 'renewal_reminder',
+    parentId: parentId,
+    step: step,
+  };
+  if (Number.isFinite(at)) payload.claimedAt = new Date(at).toISOString();
+  const claim = await Promise.resolve(db.claimReminder(keyFor(parentId, step), payload));
   return claim;
 }
 
@@ -67,7 +71,7 @@ async function checkParent(parent, now) {
 
   let step = 0;
   for (let candidate = 1; candidate <= MAX_REMINDERS; candidate += 1) {
-    const claim = await claimStep(parent.id, candidate);
+    const claim = await claimStep(parent.id, candidate, now);
     if (claim.claimed) {
       step = candidate;
       break;
@@ -84,7 +88,7 @@ async function checkParent(parent, now) {
   try {
     const previousClaim =
       step > 1
-        ? await claimStep(parent.id, step - 1) /* already claimed: returns its payload */
+        ? await claimStep(parent.id, step - 1, now) /* already claimed: returns its payload */
         : null;
     const previousAt = previousClaim && previousClaim.data ? timeOf(previousClaim.data) : 0;
     const baseline = previousAt || now - RECENT_ENROLLMENT_MS;

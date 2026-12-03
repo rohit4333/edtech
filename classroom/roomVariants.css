@@ -1,0 +1,207 @@
+/* ==========================================================================
+   MATHIFY — automatic room variants
+   The server picks two safe designs each week. A child's sessions alternate
+   between them, and both people in a session see the same one.
+
+   Only cosmetic tokens change: paper/ink tint, the side rail placement, a
+   faint background motif and corner shape. Controls, copy, permissions and
+   the coral action accent never move or change.
+   ========================================================================== */
+
+/* --------------------------------------------------------------- palettes */
+html[data-room-palette] {
+  --room-top: rgba(253, 250, 243, 0.82);
+  --room-foot: rgba(253, 250, 243, 0.86);
+  --room-glow-a: #fff2e3;
+  --room-glow-b: #e6f2ee;
+  --room-card-radius: 12px;
+  --room-panel-radius: 10px;
+}
+
+html[data-room-palette='paper'] {
+  --paper: #fdfaf3;
+  --cream: #f6f1e7;
+  --card: #ffffff;
+  --ink: #0e1420;
+  --ink-2: #16203a;
+  --muted: #58534a;
+  --faint: #6e685d;
+  --line: rgba(14, 20, 32, 0.12);
+  --line-soft: rgba(14, 20, 32, 0.07);
+}
+
+html[data-room-palette='mist'] {
+  --paper: #f3f7fa;
+  --cream: #e8eff5;
+  --card: #ffffff;
+  --ink: #101a26;
+  --ink-2: #1b2838;
+  --muted: #4e5a66;
+  --faint: #67727e;
+  --line: rgba(16, 26, 38, 0.12);
+  --line-soft: rgba(16, 26, 38, 0.07);
+  --room-top: rgba(243, 247, 250, 0.84);
+  --room-foot: rgba(243, 247, 250, 0.88);
+  --room-glow-a: #e3eef9;
+  --room-glow-b: #eaf3ee;
+}
+
+html[data-room-palette='sage'] {
+  --paper: #f2f7f1;
+  --cream: #e7f0e5;
+  --card: #ffffff;
+  --ink: #11201a;
+  --ink-2: #1b2e25;
+  --muted: #4c5e54;
+  --faint: #65766c;
+  --line: rgba(17, 32, 26, 0.12);
+  --line-soft: rgba(17, 32, 26, 0.07);
+  --room-top: rgba(242, 247, 241, 0.84);
+  --room-foot: rgba(242, 247, 241, 0.88);
+  --room-glow-a: #e7f2e3;
+  --room-glow-b: #e3f0ec;
+}
+
+html[data-room-palette='sand'] {
+  --paper: #faf3e6;
+  --cream: #f2e7d3;
+  --card: #ffffff;
+  --ink: #201810;
+  --ink-2: #33271d;
+  --muted: #5e5447;
+  --faint: #776c5d;
+  --line: rgba(32, 24, 16, 0.12);
+  --line-soft: rgba(32, 24, 16, 0.07);
+  --room-top: rgba(250, 243, 230, 0.84);
+  --room-foot: rgba(250, 243, 230, 0.88);
+  --room-glow-a: #fff0d7;
+  --room-glow-b: #eaf0e4;
+}
+
+html[data-room-palette='lilac'] {
+  --paper: #f6f3fa;
+  --cream: #ece6f4;
+  --card: #ffffff;
+  --ink: #191425;
+  --ink-2: #241d36;
+  --muted: #574e68;
+  --faint: #6e647f;
+  --line: rgba(25, 20, 37, 0.12);
+  --line-soft: rgba(25, 20, 37, 0.07);
+  --room-top: rgba(246, 243, 250, 0.84);
+  --room-foot: rgba(246, 243, 250, 0.88);
+  --room-glow-a: #f1e8fb;
+  --room-glow-b: #e8eef6;
+}
+
+html[data-room-palette='wheat'] {
+  --paper: #fbf6e8;
+  --cream: #f4ebcf;
+  --card: #ffffff;
+  --ink: #221b0d;
+  --ink-2: #352b18;
+  --muted: #625845;
+  --faint: #7a6f5a;
+  --line: rgba(34, 27, 13, 0.12);
+  --line-soft: rgba(34, 27, 13, 0.07);
+  --room-top: rgba(251, 246, 232, 0.84);
+  --room-foot: rgba(251, 246, 232, 0.88);
+  --room-glow-a: #fff4cc;
+  --room-glow-b: #e9f1e5;
+}
+
+html[data-room-palette] body {
+  background:
+    radial-gradient(900px 560px at 8% -10%, var(--room-glow-a) 0%, rgba(255, 255, 255, 0) 62%),
+    radial-gradient(760px 520px at 102% 0%, var(--room-glow-b) 0%, rgba(255, 255, 255, 0) 58%),
+    linear-gradient(180deg, var(--paper) 0%, var(--cream) 100%);
+}
+
+/* The top and foot bars use literal paper values in room.css. Follow the
+   active palette so the chrome does not stay warm cream in a cool room. */
+html[data-room-palette] .top {
+  background: var(--room-top);
+}
+html[data-room-palette] .foot {
+  background: var(--room-foot);
+}
+
+/* --------------------------------------------------------------- corner shape */
+html[data-room-radius='soft'] {
+  --room-card-radius: 12px;
+  --room-panel-radius: 10px;
+}
+html[data-room-radius='crisp'] {
+  --room-card-radius: 8px;
+  --room-panel-radius: 8px;
+}
+html[data-room-radius] .board,
+html[data-room-radius] .quiz-stage,
+html[data-room-radius] .subject-stage {
+  border-radius: var(--room-card-radius);
+}
+html[data-room-radius] .side-card {
+  border-radius: var(--room-panel-radius);
+}
+
+/* --------------------------------------------------------------- side rail */
+/* The rail swap only applies where the sidebar is actually visible. At
+   1240px and below the sidebar is already hidden, so the room stays usable. */
+@media (min-width: 1241px) {
+  html[data-room-layout='rail-left'] .body {
+    grid-template-columns: 296px minmax(0, 1fr);
+  }
+  html[data-room-layout='rail-left'] .side {
+    order: -1;
+  }
+}
+@media (min-width: 1241px) and (max-width: 1360px) {
+  html[data-room-layout='rail-left'] .body {
+    grid-template-columns: 278px minmax(0, 1fr);
+  }
+}
+
+/* --------------------------------------------------------------- motifs */
+/* body::before already carries the paper grain. Variants replace only its
+   image, at a similar low contrast, so text and canvases stay untouched. */
+html[data-room-motif='grid'] body::before {
+  opacity: 0.5;
+  background-image:
+    linear-gradient(var(--line-soft) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line-soft) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+html[data-room-motif='dots'] body::before {
+  opacity: 0.46;
+  background-image: radial-gradient(var(--line) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+}
+html[data-room-motif='rules'] body::before {
+  opacity: 0.55;
+  background-image: repeating-linear-gradient(
+    180deg,
+    transparent 0 31px,
+    var(--line-soft) 31px 32px
+  );
+}
+html[data-room-motif='arcs'] body::before {
+  opacity: 0.5;
+  background-image: radial-gradient(
+    circle at 100% 0,
+    transparent 0 68px,
+    var(--line-soft) 69px 70px,
+    transparent 71px
+  );
+  background-size: 150px 150px;
+}
+
+/* --------------------------------------------------------------- motion */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-room-palette] body,
+  html[data-room-palette] .top,
+  html[data-room-palette] .foot {
+    transition:
+      background-color 0.45s ease,
+      background 0.45s ease;
+  }
+}

@@ -217,7 +217,13 @@
     ensureAuth: ensureAuth,
     getSessionState: function (sessionId) {
       return request(sessionPath(sessionId) + '/state').then(function (data) {
-        return data.state;
+        var state = data && data.state;
+        /* The room skin is cosmetic. Applying it here covers every state
+           fetch, including the early role sync and the timed poll. */
+        if (state && window.MathifyRoomVariant) {
+          window.MathifyRoomVariant.apply(state.roomVariant);
+        }
+        return state;
       });
     },
     getSessionEvents: function (sessionId, since) {
@@ -448,6 +454,15 @@
       return request(sessionPath(sessionId) + '/whiteboard/next-page', {
         method: 'PATCH',
         body: { quizIdToEmbed: quizIdToEmbed },
+      });
+    },
+    focusWhiteboardPage: function (sessionId, pageId) {
+      if (!plainId(pageId)) {
+        return Promise.reject(new Error('Invalid whiteboard pageId: expected a plain id string.'));
+      }
+      return request(sessionPath(sessionId) + '/whiteboard/current-page', {
+        method: 'PATCH',
+        body: { pageId: pageId },
       });
     },
     appendWhiteboardStrokes: function (sessionId, pageId, strokes) {

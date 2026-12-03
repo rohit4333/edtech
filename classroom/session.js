@@ -672,6 +672,9 @@
     revealRecorded: false,
     parallelSolved: false,
     pollTimer: null,
+    /* Server-owned launch gate. A student may only open the shared quiz after
+       the trainer has launched it; the client can never start one locally. */
+    serverLive: false,
   };
 
   /* The quiz scratch tools are a separate session permission from the full
@@ -1065,6 +1068,8 @@
         var session = data && (data.session || data);
         captureGuide(session);
         var source = session && session.quiz && session.quiz.questions;
+        quizState.serverLive = Boolean(session && session.quiz && session.quiz.status === 'live');
+        syncQuizLaunchControl();
         if (!Array.isArray(source) || !source.length) return false;
         questions = source.map(mapQuizQuestion);
         baseQuestions = questions.map(function (question) {
@@ -1084,6 +1089,8 @@
   function syncQuizFromServer(session) {
     captureGuide(session);
     var quiz = session && session.quiz;
+    quizState.serverLive = Boolean(quiz && quiz.status === 'live');
+    syncQuizLaunchControl();
     var source = quiz && quiz.questions;
     if (!Array.isArray(source) || !source.length) return false;
     questions = source.map(mapQuizQuestion);
@@ -1200,6 +1207,19 @@
       .catch(function (error) {
         toast('Could not grant the hint: ' + error.message);
       });
+  }
+
+  /* The sheet entry stays visible for a student so they can rejoin a quiz the
+     trainer already launched, but it can never bootstrap one from the child. */
+  function syncQuizLaunchControl() {
+    if (!quizLaunch) return;
+    if (!studentView) {
+      quizLaunch.disabled = false;
+      quizLaunch.textContent = 'Launch quiz';
+      return;
+    }
+    quizLaunch.disabled = !quizState.serverLive;
+    quizLaunch.textContent = quizState.serverLive ? 'Join quiz' : 'Trainer starts quiz';
   }
 
   function setTrainerActions() {
@@ -1651,7 +1671,9 @@
     });
     if (quizMirrorState) {
       quizMirrorState.textContent = valid
-        ? 'Selected option ' + 'ABCD'.charAt(index) + ' · feedback pending.'
+        ? 'Selected option ' +
+          'ABCD'.charAt(index) +
+          (quizState.revealed ? ' · revealed.' : ' · feedback pending.')
         : 'Waiting for a choice.';
     }
   }
@@ -1887,7 +1909,7 @@
       });
   }
 
-  function paintReveal() {
+  function paintReveal(options) {
     var item = questions[quizState.index];
     if (!item) return;
     quizState.revealed = true;
@@ -1930,7 +1952,8 @@
       });
     }
     setQuizPhase('revealed');
-    toast('Answer revealed for ' + studentLabel() + '.');
+    if (isTrainer && quizState.chosen !== null) paintMirrorSelection(quizState.chosen);
+    if (!(options && options.silent)) toast('Answer revealed for ' + studentLabel() + '.');
     refreshParallelResult();
   }
 
@@ -2074,6 +2097,8 @@
   function completeQuiz() {
     clearInterval(quizState.timer);
     quizState.timer = null;
+    quizState.serverLive = false;
+    syncQuizLaunchControl();
     setQuizPhase('complete');
     setFeedback('Quiz complete. Your trainer will share the recap.', '');
     var pct = quizState.seen ? Math.round((quizState.correct / quizState.seen) * 100) : 0;
@@ -2122,8 +2147,14 @@
     }
   }
 
-  function launchQuiz() {
+  function launchQuiz(options) {
+    var resume = Boolean(options && options.resume === true);
     if (!quizStage || document.body.classList.contains('quiz-live')) return false;
+    if (studentView && !quizState.serverLive && !(options && options.remote === true)) {
+      toast('Your trainer starts the quiz.');
+      syncQuizLaunchControl();
+      return false;
+    }
     if (!subjectQuizPreflight()) return false;
     setNotes(false);
     closeSheet();
@@ -2143,29 +2174,54 @@
     );
     quizStage.hidden = false;
 
-    questions = baseQuestions.map(function (question) {
-      return Object.assign({}, question, { options: question.options.slice() });
-    });
-    quizState.index = 0;
-    quizState.seen = 0;
-    quizState.correct = 0;
-    quizState.answered = false;
-    quizState.chosen = null;
-    quizState.revealed = false;
-    quizState.recheckCount = 0;
+    if (!resume) {
+      questions = baseQuestions.map(function (question) {
+        return Object.assign({}, question, { options: question.options.slice() });
+      });
+      quizState.index = 0;
+      quizState.seen = 0;
+      quizState.correct = 0;
+      quizState.answered = false;
+      quizState.chosen = null;
+      quizState.revealed = false;
+      quizState.recheckCount = 0;
+    }
     renderQuiz();
     startQuizClock();
     startQuestionSync();
-    syncLaunchWithServer();
-    toast(
-      studentView ? 'Quiz launched · whiteboard hidden.' : 'Quiz launched · trainer controls ready.'
-    );
-    var first = $('button', quizOptions);
-    if (first)
-      setTimeout(function () {
-        first.focus();
-      }, 30);
+    if (!resume) {
+      syncLaunchWithServer();
+      toast(
+        studentView
+          ? 'Quiz launched · whiteboard hidden.'
+          : 'Quiz launched · trainer controls ready.'
+      );
+      var first = $('button', quizOptions);
+      if (first)
+        setTimeout(function () {
+          first.focus();
+        }, 30);
+    }
     return true;
+  }
+
+  /* Leaving the shared quiz is a trainer action. The server marks it ended and
+     the same event closes the child's quiz; an abandoned trainer tab can no
+     longer leave the student waiting on a question that will never advance. */
+  function endQuizForSession() {
+    if (!isTrainer || !sessionId || !hasApiAccess()) return Promise.resolve(false);
+    quizState.serverLive = false;
+    syncQuizLaunchControl();
+    publishQuizEvent('quiz.ended', {});
+    return apiRequest('/trainer/sessions/' + encodeURIComponent(sessionId) + '/quiz/end', {
+      method: 'POST',
+    })
+      .then(function () {
+        return true;
+      })
+      .catch(function () {
+        return false;
+      });
   }
 
   function exitQuiz() {
@@ -2179,11 +2235,9 @@
     reaffirmCallMedia();
     setTrainerActions();
     quizStage.hidden = true;
-    if (realtimeLink) {
-      realtimeLink.close();
-      realtimeLink = null;
-    }
+    closeRealtimeLink();
     subjectStageVisibility();
+    if (isTrainer) endQuizForSession();
     var backLabel = 'board';
     var info = api.subject && typeof api.subject === 'function' ? api.subject() : null;
     if (info && info.subject === 'coding') backLabel = 'editor';
@@ -2281,6 +2335,8 @@
   function applyStudentQuizState(data) {
     captureGuide(data && data.session);
     var quiz = data && data.session && data.session.quiz;
+    quizState.serverLive = Boolean(quiz && quiz.status === 'live');
+    syncQuizLaunchControl();
     if (!quiz || !quiz.currentQuestionId) return;
 
     var found = (quiz.questions || []).find(function (question) {
@@ -2331,7 +2387,9 @@
     }
 
     var granted = typeof mapped.hint === 'string' ? mapped.hint.trim() : '';
-    if (granted && !quizState.answered) setFeedback('Hint: ' + granted, '');
+    /* A hint granted while the trainer reveals is still useful after submit.
+       The old guard hid it forever once the answer had been saved. */
+    if (granted && !quizState.revealed) setFeedback('Hint: ' + granted, '');
 
     var revealed = (quiz.revealedQuestionIds || []).indexOf(found.id) !== -1;
     if (revealed && !quizState.revealed) {
@@ -2355,6 +2413,26 @@
     if (!studentView || !sessionId || !hasApiAccess()) return;
     clearInterval(quizState.pollTimer);
     quizState.pollTimer = setInterval(syncStudentQuestion, 2000);
+  }
+
+  /* A trainer relaunch clears the server attempts. The student tab may still be
+     showing the previous reveal, so reset local attempt state before the next
+     poll restores only what the server currently owns. */
+  function resetStudentQuizForRelaunch() {
+    if (!studentView) return;
+    quizState.index = 0;
+    quizState.seen = 0;
+    quizState.correct = 0;
+    quizState.answered = false;
+    quizState.chosen = null;
+    quizState.revealed = false;
+    quizState.attemptId = null;
+    quizState.parallelSolved = false;
+    quizState.revealRecorded = false;
+    startQuizClock();
+    renderQuiz();
+    setQuizPhase('answering');
+    updateReadiness();
   }
 
   var localQuizChannel = null;
@@ -2406,15 +2484,20 @@
       /* The server launch is authoritative. Without this branch a student tab
          would keep showing the board and would not suppress celebrations. */
       if (studentView) {
-        if (!quizLive()) launchQuiz();
+        quizState.serverLive = true;
+        syncQuizLaunchControl();
+        if (!quizLive()) launchQuiz({ remote: true });
+        else resetStudentQuizForRelaunch();
         syncStudentQuestion();
       }
       refreshGuide();
     } else if (event.event === 'quiz.answer.revealed') {
       applyRevealEvent(event);
       refreshGuide();
-    } else if ((event.event === 'quiz.completed' || event.event === 'quiz.ended') && quizLive()) {
-      completeQuiz();
+    } else if (event.event === 'quiz.completed' || event.event === 'quiz.ended') {
+      quizState.serverLive = false;
+      syncQuizLaunchControl();
+      if (quizLive()) completeQuiz();
       refreshGuide();
       if (event.event === 'quiz.completed') toast('Quiz complete.');
       else toast('Quiz ended with the class.');
@@ -2579,23 +2662,99 @@
     }
   }
 
-  function initRealtime() {
-    if (realtimeLink || !sessionId) return;
-    initLocalQuizEvents();
+  /* connect() is async in the polling fallback, so a tab can hold a Promise
+     briefly. Closing must never throw before the server-owned quiz end runs. */
+  function closeRealtimeLink() {
+    var link = realtimeLink;
+    realtimeLink = null;
+    if (!link) return;
+    if (typeof link.close === 'function') {
+      link.close();
+      return;
+    }
+    if (typeof link.then === 'function') {
+      link
+        .then(function (resolved) {
+          if (resolved && typeof resolved.close === 'function') resolved.close();
+        })
+        .catch(function () {});
+    }
+  }
 
+  /* The event feed is a stream, not a timeline: a reload or a quiz relaunch
+     must not replay an old launch/answer/end over a fresh state. Start at the
+     server's latest seq, then keep the cursor across reconnects. */
+  var sessionEventSeq = 0;
+  var sessionEventPrimed = false;
+  var realtimePriming = false;
+
+  function connectSessionEvents() {
     var bridge = window.classroomRealtime;
     if (!bridge || typeof bridge.connect !== 'function') {
       console.warn('[mathify] Realtime bridge unavailable · using local quiz events.');
       return;
     }
-    realtimeLink = bridge.connect({
+    var connecting = bridge.connect({
       sessionId: sessionId,
       accessToken: accessToken,
-      onEvent: handleSessionEvent,
+      since: sessionEventSeq,
+      onEvent: function (event) {
+        if (event && typeof event.seq === 'number') {
+          sessionEventSeq = Math.max(sessionEventSeq, event.seq);
+        }
+        handleSessionEvent(event);
+      },
       onStatus: function (status) {
         if (status === 'live' && studentView) toast('Live session events connected.');
       },
     });
+    if (!connecting || typeof connecting.then !== 'function') {
+      realtimeLink = connecting || null;
+      return;
+    }
+    realtimeLink = connecting;
+    connecting
+      .then(function (link) {
+        if (realtimeLink !== connecting) {
+          if (link && typeof link.close === 'function') link.close();
+          return;
+        }
+        realtimeLink = link || null;
+      })
+      .catch(function () {
+        if (realtimeLink === connecting) realtimeLink = null;
+      });
+  }
+
+  function initRealtime() {
+    if (realtimeLink || !sessionId || realtimePriming) return;
+    initLocalQuizEvents();
+    if (sessionEventPrimed) {
+      connectSessionEvents();
+      return;
+    }
+    var client = classroomApi();
+    if (!client || typeof client.getSessionEvents !== 'function') {
+      sessionEventPrimed = true;
+      connectSessionEvents();
+      return;
+    }
+    realtimePriming = true;
+    client
+      .getSessionEvents(sessionId, 0)
+      .then(function (events) {
+        (events || []).forEach(function (event) {
+          if (event && typeof event.seq === 'number') {
+            sessionEventSeq = Math.max(sessionEventSeq, event.seq);
+          }
+        });
+      })
+      .catch(function () {})
+      .then(function () {
+        realtimePriming = false;
+        sessionEventPrimed = true;
+        if (!realtimeLink) connectSessionEvents();
+      });
   }
 
   function quizLive() {
@@ -2775,6 +2934,91 @@
 
   /* A reload must not lose the live choice or hand a revoked child fresh tools.
      The server state is authoritative; the shared event stream only updates it. */
+  /* A trainer reload must not resurrect the board while the server still owns a
+     live quiz. Re-enter the stage from the role-safe session payload, then put
+     back only the attempt/reveal state the server is already publishing. */
+  function resumeTrainerQuiz() {
+    if (!isTrainer || !sessionId || !hasApiAccess() || quizLive()) {
+      return Promise.resolve(false);
+    }
+    var client = classroomApi();
+    if (!client || typeof client.request !== 'function') return Promise.resolve(false);
+    return client
+      .request('/trainer/sessions/' + encodeURIComponent(sessionId))
+      .then(function (data) {
+        var session = data && (data.session || data);
+        var quiz = session && session.quiz;
+        if (!quiz || quiz.status !== 'live') return false;
+        quizState.serverLive = true;
+        if (!syncQuizFromServer(session)) return false;
+        if (!launchQuiz({ resume: true })) return false;
+
+        var item = currentQuizItem();
+        if (!item) return false;
+        var saved = (quiz.attempts || []).find(function (attempt) {
+          return (
+            attempt &&
+            attempt.questionId === item.id &&
+            Number.isInteger(Number(attempt.optionIndex))
+          );
+        });
+        if (saved) {
+          quizState.attemptId = saved.id || null;
+          quizState.chosen = Number(saved.optionIndex);
+          quizState.answered = true;
+          paintMirrorSelection(quizState.chosen);
+          setAnswerState(
+            studentLabel() +
+              ' chose ' +
+              'ABCD'.charAt(quizState.chosen) +
+              '. Trainer feedback is pending.'
+          );
+          setQuizPhase('awaiting_reveal');
+        }
+
+        var revealedIds =
+          quiz.revealedQuestionIds ||
+          (quiz.reveals || []).map(function (reveal) {
+            return reveal && reveal.questionId;
+          });
+        if (revealedIds.indexOf(item.id) !== -1) {
+          paintReveal({ silent: true });
+          syncTrainerReadiness();
+        }
+        updateReadiness();
+        return true;
+      })
+      .catch(function () {
+        return false;
+      });
+  }
+
+  /* A student who reloads mid-quiz rejoins the live quiz from the server-owned
+     state instead of relying on a replayed launch event. */
+  function resumeStudentQuiz() {
+    if (!studentView || !sessionId || !hasApiAccess() || quizLive()) {
+      return Promise.resolve(false);
+    }
+    var client = classroomApi();
+    if (!client || typeof client.request !== 'function') return Promise.resolve(false);
+    return client
+      .request('/student/sessions/' + encodeURIComponent(sessionId))
+      .then(function (data) {
+        var session = data && (data.session || data);
+        var quiz = session && session.quiz;
+        if (!quiz || quiz.status !== 'live') return false;
+        quizState.serverLive = true;
+        syncQuizLaunchControl();
+        if (!syncQuizFromServer(session)) return false;
+        if (!launchQuiz({ resume: true, remote: true })) return false;
+        applyStudentQuizState(data);
+        return true;
+      })
+      .catch(function () {
+        return false;
+      });
+  }
+
   function restoreQuizMirrorState() {
     var client = classroomApi();
     if (!sessionId || !client || typeof client.getSessionState !== 'function') {
@@ -2827,9 +3071,16 @@
     })
     .then(function () {
       if (document.body.classList.contains('quiz-live')) renderQuiz();
+      return resumeTrainerQuiz();
+    })
+    .then(function () {
+      return resumeStudentQuiz();
+    })
+    .then(function () {
       return restoreQuizMirrorState();
     })
     .then(function () {
+      syncQuizLaunchControl();
       return true;
     });
   updateReadiness();

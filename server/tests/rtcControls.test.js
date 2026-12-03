@@ -842,7 +842,7 @@ async function main() {
       'local tracks are reaffirmed on focus and while the call stays live'
     );
     check(
-      /launchQuiz\(\)[\s\S]*reaffirmCallMedia\(\)/.test(sessionLayer),
+      /launchQuiz\([^)]*\)[\s\S]*reaffirmCallMedia\(\)/.test(sessionLayer),
       'quiz launch reaffirms camera and microphone instead of switching them off'
     );
     check(
