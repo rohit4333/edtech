@@ -21,6 +21,10 @@
   var isStudent = new URLSearchParams(window.location.search).get('view') === 'student' ||
     new URLSearchParams(window.location.search).get('role') === 'student' || role === 'student';
 
+  // Track the last-seen sessionId so we can reset celebration counters
+  // when the user joins a new session within the same page load.
+  var lastSeenSessionId = sessionId;
+
   var STORE_PREF = 'mathify.engagement.pref.' + role;
   var celebrationLayer = $('#celebrationLayer');
   var reactionLayer = $('#reactionLayer');
@@ -53,6 +57,9 @@
   var pendingReaction = null;
   var celebrationCount = 0;
   var lastCelebrationAt = 0;
+  // Per-session counters — reset when a new session starts
+  var sessionCelebrationCount = 0;
+  var sessionLastCelebrationAt = 0;
   var lastLocalFireAt = 0;
   var lastLocalType = '';
   var lastLocalReactionAt = 0;
@@ -72,7 +79,9 @@
     if (bridge && typeof bridge.toast === 'function') bridge.toast(message);
   }
   function reducedMotion() {
-    return Boolean(motionQuery && motionQuery.matches);
+    // Default to true (respect reduced motion) on browsers without matchMedia support.
+    if (!motionQuery) return true;
+    return motionQuery.matches;
   }
 
   function unlockAudio() {
@@ -187,6 +196,11 @@
         ? (button.getAttribute('title') || 'Send a reaction')
         : 'Your trainer has paused emoji reactions for this session';
     });
+  }
+
+  function resetSessionCelebrationCount() {
+    sessionCelebrationCount = 0;
+    sessionLastCelebrationAt = 0;
   }
 
   function loadPermissionState() {
@@ -363,6 +377,9 @@
     playSound(source.soundId || (item && item.sound) || 'sparkle', source.volume);
 
     if (source.spotlight && studentTile) {
+      // Remove any existing spotlight badge to avoid layout overflow.
+      var existing = $('.spotlight-badge', studentTile);
+      if (existing && existing.length) existing.forEach(function (b) { studentTile.removeChild(b); });
       studentTile.classList.add('is-spotlight');
       var tileBadge = el('spotlight-badge', badgeText);
       studentTile.appendChild(tileBadge);
@@ -387,9 +404,10 @@
     var limits = source.throttle || { maxPerSession: 5, minGapBetweenMs: 3000 };
     var max = Number(limits.maxPerSession) || 5;
     var gap = Number(limits.minGapBetweenMs) || 3000;
-    if (celebrationCount >= max || (lastCelebrationAt && now - lastCelebrationAt < gap)) return;
-    celebrationCount += 1;
-    lastCelebrationAt = now;
+    // Use per-session counters so celebrations reset cleanly on new sessions.
+    if (sessionCelebrationCount >= max || (sessionLastCelebrationAt && now - sessionLastCelebrationAt < gap)) return;
+    sessionCelebrationCount += 1;
+    sessionLastCelebrationAt = now;
 
     var animation = payload.animation || {};
     var spotlight = payload.spotlight || {};
@@ -414,9 +432,10 @@
     if (!payload || !celebrationLayer) return;
     var emoji = String(payload.emoji || '');
     if (EMOJIS.indexOf(emoji) < 0) return;
-    /* Ignore the echo of a gesture this tab already animated locally. */
+    /* Ignore the echo of a gesture this tab already animated locally.
+       1500ms window prevents double-animation on slow devices. */
     if (!force && payload.fromRole === role && lastLocalReactionAt &&
-        Date.now() - lastLocalReactionAt < 1000 && emoji === lastLocalReactionEmoji) return;
+        Date.now() - lastLocalReactionAt < 1500 && emoji === lastLocalReactionEmoji) return;
 
     /* A remote gesture during a celebration is queued, never drawn over it.
        A local click always animates immediately, like Meet/Zoom reactions. */
@@ -527,6 +546,12 @@
   bindControls();
   loadConfig();
   loadPermissionState();
+
+  // Reset celebration counters when the session changes within the same page load.
+  if (sessionId !== lastSeenSessionId) {
+    resetSessionCelebrationCount();
+    lastSeenSessionId = sessionId;
+  }
 
   window.classroomEngagement = {
     onCelebration: renderCelebration,

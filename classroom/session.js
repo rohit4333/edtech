@@ -149,6 +149,7 @@
   var trainerInstructions = $('#trainerInstructions');
   var trainerSession = null;
   var notesLoaded = false;
+  var notesLoadingEl = null;
 
   function currentPageNumber() {
     var page = api.currentPage && api.currentPage();
@@ -193,10 +194,17 @@
     label.textContent = 'Page ' + pageNo + ' · trainer only · never shown to the student';
     trainerInstructions.appendChild(label);
 
+    // Remove any previously-added loading element so we don't stack them.
+    if (notesLoadingEl && notesLoadingEl.parentNode === trainerInstructions) {
+      trainerInstructions.removeChild(notesLoadingEl);
+      notesLoadingEl = null;
+    }
+
     if (!notesLoaded) {
       var loading = document.createElement('div');
       loading.className = 'ti-empty';
       loading.textContent = 'Loading Trainer Notes from the planner API…';
+      notesLoadingEl = loading;
       trainerInstructions.appendChild(loading);
       return;
     }
@@ -255,6 +263,11 @@
 
     return apiRequest('/trainer/sessions/' + encodeURIComponent(sessionId))
       .then(function (data) {
+        // Remove loading element if it was shown.
+        if (notesLoadingEl && notesLoadingEl.parentNode === trainerInstructions) {
+          trainerInstructions.removeChild(notesLoadingEl);
+          notesLoadingEl = null;
+        }
         trainerSession = data.session || data;
         notesLoaded = true;
         captureGuide(trainerSession);
@@ -262,7 +275,13 @@
         return true;
       })
       .catch(function (error) {
-        notesLoaded = true;
+        // Remove loading element if it was shown, and do NOT set notesLoaded = true
+        // (keeping it false allows the UI to show a meaningful message or retry).
+        if (notesLoadingEl && notesLoadingEl.parentNode === trainerInstructions) {
+          trainerInstructions.removeChild(notesLoadingEl);
+          notesLoadingEl = null;
+        }
+        notesLoaded = false;
         renderInstructions();
         console.warn('[mathify] Trainer Notes unavailable:', error.message);
         return false;
@@ -593,7 +612,10 @@
 
   var returningToCamera = false;
   function backToCamera() {
-    if (!isTrainer || returningToCamera) return;
+    if (!isTrainer || returningToCamera) {
+      if (toast) toast('This action is only available for the trainer.');
+      return;
+    }
     returningToCamera = true;
     /* Desk hand-off, not a session exit: the server clock and recording keep
        running. pagehide honours this flag and skips the leaving beacon; End
@@ -1147,8 +1169,14 @@
     if (quizSkip) quizSkip.disabled = !isAnswerable() || quizState.answered || blocked;
     if (quizActionSkip)
       quizActionSkip.disabled = !quizLive() || !isAnswerable() || quizState.answered || blocked;
+    // Disable "Next" when: student is viewing, phase is complete, question is blocked,
+    // or the section is locked awaiting required correct answers.
+    var nextDisabled = studentView
+      || quizState.phase === 'complete'
+      || blocked
+      || sectionLocked;
     if (quizNext) {
-      quizNext.disabled = studentView || quizState.phase === 'complete' || blocked || sectionLocked;
+      quizNext.disabled = nextDisabled;
       quizNext.title = sectionLocked
         ? 'Next section is locked until the required correct answers are recorded.'
         : '';

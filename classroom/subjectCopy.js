@@ -232,9 +232,20 @@
     var host = $('#healthBars');
     if (!host || !Array.isArray(bars)) return;
     host.textContent = '';
+    // Find the lowest score index so we can mark just that bar as is-low.
+    var minScore = Number(bars[0][1]) || 0;
+    var minIndex = 0;
+    for (var i = 1; i < bars.length; i += 1) {
+      var s = Number(bars[i][1]) || 0;
+      if (s < minScore) {
+        minScore = s;
+        minIndex = i;
+      }
+    }
     bars.forEach(function (item, index) {
       var row = document.createElement('div');
-      row.className = 'bar-row' + (index === bars.length - 1 ? ' is-low' : '');
+      var hasLow = index === minIndex ? ' is-low' : '';
+      row.className = 'bar-row' + hasLow;
       var name = document.createElement('span');
       name.textContent = item[0];
       var track = document.createElement('div');

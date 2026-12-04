@@ -27,10 +27,34 @@ body.quiz-live.view-student .foot-tools {
   display: none !important;
 }
 body.quiz-live.view-student .quiz-stage {
+  height: 100%;
+  min-height: 0;
   border-color: rgba(255, 91, 46, 0.34);
 }
 
-/* ------------------------------------------------------ trainer-only notes */
+/* ------------------------------------------------------ panel toggling */
+body.notes-open {
+  /* Prevent content reflow when trainer notes panel is opened/closed.
+     Use visibility+overflow instead of display toggling. */
+  overflow: hidden;
+  transition: overflow 0.15s ease;
+}
+
+/* Trainer panel itself uses visibility toggle via JS; this just guards body flow */
+.trainer-panel {
+  visibility: visible;
+  transition: visibility 0s 0.15s;
+}
+
+/* When body has notes-open, hide the panel via visibility (JS-controlled) */
+body.notes-open .trainer-panel {
+  visibility: hidden;
+}
+
+/* Restore visibility when panel is explicitly closed */
+.trainer-panel[hidden] {
+  display: none !important;
+}
 .trainer-panel {
   position: absolute;
   z-index: 32;
