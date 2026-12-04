@@ -538,6 +538,15 @@
       var videos = studentTile.querySelectorAll('video');
       if (videos.length && !reducedMotion()) studentTile.classList.add('has-video');
     }
+    // Board theme selector
+    $$('[data-board-theme]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        var theme = button.getAttribute('data-board-theme');
+        applyBoardTheme(theme);
+      });
+    });
+    // Randomize board theme on session start
+    randomizeBoardTheme();
     document.addEventListener('pointerdown', unlockAudio, { passive: true });
     document.addEventListener('keydown', unlockAudio);
   }
@@ -569,6 +578,32 @@
     reducedMotion: reducedMotion,
     preference: preference,
     fireCelebration: fireCelebration,
-    clear: clearActive
+    clear: clearActive,
+    // Board theme management
+    applyBoardTheme: applyBoardTheme,
+    randomizeBoardTheme: randomizeBoardTheme
   };
 })();
+
+// Apply a board theme by adding data-board-theme to the .board element
+function applyBoardTheme(theme) {
+  var board = $('.board');
+  if (!board) return;
+  // Remove any existing theme class
+  var currentTheme = board.getAttribute('data-board-theme');
+  if (currentTheme) {
+    board.removeAttribute('data-board-theme');
+    // Optionally remove the old theme styles if needed
+  }
+  // Apply the new theme
+  if (theme) {
+    board.setAttribute('data-board-theme', theme);
+  }
+}
+
+// Choose a board theme at random from the available options
+function randomizeBoardTheme() {
+  var themes = ['green', 'white', 'black', 'grey', 'pink', 'light-blue'];
+  var randomTheme = themes[Math.floor(Math.random() * themes.length)];
+  applyBoardTheme(randomTheme);
+}

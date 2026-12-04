@@ -22,6 +22,22 @@
   --coral-soft:#FFE8DF;
   --coral-deep:#B83A16;    /* used for small labels, icons, borders so AA is met */
 
+  /* Board themes — background colors for the ink canvas paper */
+  --board-green:#E8F5E9;
+  --board-white:#FDFAF3;
+  --board-black:#1E1E1E;
+  --board-grey:#F5F5F5;
+  --board-pink:#FFF0F5;
+  --board-light-blue:#E3F2FD;
+
+  /* Board theme application */
+  .board[data-board-theme='green'] .paper   { background: var(--board-green) !important; }
+  .board[data-board-theme='white'] .paper   { background: var(--board-white) !important; }
+  .board[data-board-theme='black'] .paper   { background: var(--board-black) !important; color: var(--paper) !important; }
+  .board[data-board-theme='grey'] .paper    { background: var(--board-grey) !important; }
+  .board[data-board-theme='pink'] .paper    { background: var(--board-pink) !important; }
+  .board[data-board-theme='light-blue'] .paper   { background: var(--board-light-blue) !important; }
+
   /* Teal - secondary accent */
   --teal:#12968C;
   --teal-ink:#0B6B64;
