@@ -112,7 +112,23 @@
     communication: 'english',
     'english communication': 'english',
   };
-  var subjectState = SUBJECT_DEFAULTS.math;
+
+  /* Determine subject from global scope set by connect.js/preflight.js.
+     window.MATHIFY_SUBJECT is set during preflight/connect phase. */
+  /* Determine subject from global scope set during preflight/connect phase.
+     Falls back to math if not set (preserves exact backward-compatible behavior). */
+  var MATHIFY_SUBJECT = window.MATHIFY_SUBJECT || 'math';
+  var subjectState = SUBJECT_DEFAULTS[MATHIFY_SUBJECT] || SUBJECT_DEFAULTS.math;
+
+  /* If session state arrives later with a subject, override the initial value.
+     This ensures the server-owned subject always takes precedence. */
+  window.addEventListener('mathify:sessionstate', function (e) {
+    if (e.detail && e.detail.subject && e.detail.subject !== 'math') {
+      MATHIFY_SUBJECT = e.detail.subject;
+      subjectState = SUBJECT_DEFAULTS[MATHIFY_SUBJECT] || SUBJECT_DEFAULTS.math;
+      document.body.setAttribute('data-subject', MATHIFY_SUBJECT);
+    }
+  });
   var subjectBaseTitles = {
     lesson: $('.lesson-line b') && $('.lesson-line b').textContent,
     board: $('.board-head h1') && $('.board-head h1').textContent,

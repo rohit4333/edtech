@@ -42,7 +42,8 @@
       ownerId: null,
       locked: false,
       version: 0,
-      updatedAt: null
+      updatedAt: null,
+      sharedMode: false
     }
   };
 
@@ -153,9 +154,14 @@
   }
 
   function canEdit() {
+    // Allow editing if: not locked, or viewer is owner, or trainer allows shared editing
     if (!state.ide.locked) return true;
     if (!state.ide.ownerId || !state.viewerId) return false;
-    return String(state.ide.ownerId) === String(state.viewerId);
+    // Shared editing: viewer can edit if they are the owner OR if trainer has enabled shared mode
+    var isOwner = String(state.ide.ownerId) === String(state.viewerId);
+    var isTrainer = state.isTrainer === true;
+    // Shared mode: trainer can enable collaborative editing
+    return isOwner || (isTrainer && state.ide.sharedMode);
   }
 
   function paintLock() {
@@ -566,7 +572,8 @@
   function launchQuizChallenge() {
     var info = host().subject && typeof host().subject === 'function'
       ? host().subject() : null;
-    if (!info || info.subject !== 'coding') return false;
+    // Allow quiz for math, coding, or english
+    if (!info || !(info.subject === 'math' || info.subject === 'coding' || info.subject === 'english')) return false;
     readContext();
     var stage = $('#codingStage');
     var board = $('.board');
@@ -590,7 +597,7 @@
   }
 
   function exitQuizChallenge() {
-    if (state.subject !== 'coding') return false;
+    if (state.subject !== 'math' && state.subject !== 'coding' && state.subject !== 'english') return false;
     setQuizMode(false);
     var stage = $('#codingStage');
     var board = $('.board');
@@ -726,7 +733,14 @@
     launchQuizChallenge: launchQuizChallenge,
     exitQuizChallenge: exitQuizChallenge,
     applyIdeState: applyIdeState,
-    runChecks: runChecks
+    runChecks: runChecks,
+    setSharedMode: function (value) {
+      state.ide.sharedMode = Boolean(value);
+      paintLock();
+    },
+    getSharedMode: function () {
+      return state.ide.sharedMode;
+    }
   };
   setSubject(host().subject && typeof host().subject === 'function' ? host().subject() : null);
 })();

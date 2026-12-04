@@ -35,6 +35,24 @@
     english: 'Communication',
   };
 
+  /* Mock credentials for role-based dashboard navigation.
+     These are test IDs that can be used to simulate different user scenarios.
+     In production, these would come from the server session state. */
+  var MOCK_CREDENTIALS = {
+    // Trainer credentials by subject
+    trainer: {
+      math: { role: 'trainer', subject: 'math', name: 'Trainer John' },
+      coding: { role: 'trainer', subject: 'coding', name: 'Coding Trainer' },
+      english: { role: 'trainer', subject: 'english', name: 'English Trainer' }
+    },
+    // Student credentials by subject
+    student: {
+      math: { role: 'student', subject: 'math', name: 'Student Alex' },
+      coding: { role: 'student', subject: 'coding', name: 'Coding Student' },
+      english: { role: 'student', subject: 'english', name: 'English Student' }
+    }
+  };
+
   function $(selector) {
     return document.querySelector(selector);
   }
@@ -88,6 +106,10 @@
     return 'connect.html?' + search.toString();
   }
 
+  function getMockCredential(role, subject) {
+    return MOCK_CREDENTIALS[role] && MOCK_CREDENTIALS[role][subject] || null;
+  }
+
   function applyRole() {
     var explicitStudent = params.get('view') === 'student' || params.get('role') === 'student';
     var detected = api && typeof api.viewerRole === 'function' ? api.viewerRole() : api && api.role;
@@ -95,13 +117,36 @@
     role = resolved === 'student' ? 'student' : 'trainer';
     document.body.setAttribute('data-role', role);
 
+    /* Determine subject: URL param > stored subject > mock credential > default math */
+    var urlSubject = params.get('subject');
+    var storedSubject = window.MATHIFY_SUBJECT || null;
+    var mockCredential = getMockCredential(role, urlSubject || storedSubject);
+    var subject = mockCredential ? mockCredential.subject : (urlSubject || storedSubject || 'math');
+    document.body.setAttribute('data-subject', subject);
+
+    /* Set initials and name from mock credential if no real session data */
+    var initialsNode = $('#preflightInitials');
+    var nameNode = $('#preflightRole'); // reuse role display for name
+    if (mockCredential) {
+      setText('#preflightRole', mockCredential.name);
+      if (initialsNode) initialsNode.textContent = initials(mockCredential.name);
+    }
+
+    /* Hide/show elements based on role */
     Array.prototype.forEach.call(document.querySelectorAll('.trainer-only'), function (node) {
       node.hidden = role !== 'trainer';
     });
     Array.prototype.forEach.call(document.querySelectorAll('.student-only'), function (node) {
       node.hidden = role !== 'student';
     });
-    setText('#preflightRole', role === 'student' ? 'Student' : 'Trainer');
+
+    /* Subject-specific UI text */
+    var SUBJECT_LABELS = {
+      math: 'Mathematics',
+      coding: 'Coding',
+      english: 'Communication'
+    };
+    setText('#preflightRole', role === 'student' ? 'Student' : ('Trainer · ' + SUBJECT_LABELS[subject] || 'Mathematics'));
     setText(
       '#preflightWaiting',
       role === 'student' ? 'Your shared camera page opens as soon as these checks finish.' : ''
@@ -116,8 +161,27 @@
       if (join) join.disabled = true;
       status('This session has ended. Ask your trainer to schedule a new one.');
     }
-    var key = state.subject === 'coding' || state.subject === 'english' ? state.subject : 'math';
-    setText('#preflightSubject', '1:1 · ' + SUBJECT_LABELS[key]);
+    // Use the subject from state, fallback to math
+    var subject = state.subject || 'math';
+    // Ensure subject is valid
+    if (subject !== 'math' && subject !== 'coding' && subject !== 'english') {
+      subject = 'math';
+    }
+    // Set data attributes for role-based styling
+    document.body.setAttribute('data-subject', subject);
+    // Update sidebar/role display
+    var SUBJECT_LABELS = {
+      math: 'Mathematics',
+      coding: 'Coding',
+      english: 'Communication'
+    };
+    setText('#preflightSubject', '1:1 · ' + SUBJECT_LABELS[subject]);
+    // Store subject globally for other modules
+    window.MATHIFY_SUBJECT = subject;
+    // Initialize subject-specific modules
+    if (typeof window.initializeSubject === 'function') {
+      initializeSubject(subject);
+    }
     var own = window.mathifyIdentity && window.mathifyIdentity.profile();
     if (own) {
       setText('#preflightInitials', own.initials || initials(own.username));

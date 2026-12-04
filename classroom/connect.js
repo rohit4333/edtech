@@ -61,6 +61,30 @@
     english: 'Communication',
   };
 
+  /* Mock credentials for role-based dashboard navigation */
+  var MOCK_CREDENTIALS = {
+    trainer: {
+      math: { role: 'trainer', subject: 'math', name: 'Trainer John' },
+      coding: { role: 'trainer', subject: 'coding', name: 'Coding Trainer' },
+      english: { role: 'trainer', subject: 'english', name: 'English Trainer' }
+    },
+    student: {
+      math: { role: 'student', subject: 'math', name: 'Student Alex' },
+      coding: { role: 'student', subject: 'coding', name: 'Coding Student' },
+      english: { role: 'student', subject: 'english', name: 'English Student' }
+    }
+  };
+
+  function getMockCredential(role, subject) {
+    return MOCK_CREDENTIALS[role] && MOCK_CREDENTIALS[role][subject] || null;
+  }
+
+  /* Subject from URL params, stored state, or mock credential */
+  var urlSubject = params.get('subject');
+  var storedSubject = window.MATHIFY_SUBJECT || null;
+  var mockCredential = getMockCredential(role, urlSubject || storedSubject);
+  var subject = mockCredential ? mockCredential.subject : (urlSubject || storedSubject || 'math');
+
   function $(selector) {
     return document.querySelector(selector);
   }
@@ -112,6 +136,21 @@
     role = resolved === 'student' ? 'student' : 'trainer';
     document.body.setAttribute('data-role', role);
 
+    /* Determine subject using mock credentials if no real session data */
+    var mockCredential = getMockCredential(role, urlSubject || storedSubject);
+    var subject = mockCredential ? mockCredential.subject : (urlSubject || storedSubject || 'math');
+
+    /* Set subject on body for role-based styling */
+    document.body.setAttribute('data-subject', subject);
+
+    /* Set initials and name from mock credential if no real session data */
+    var initialsNode = $('#preflightInitials');
+    var nameNode = $('#roleChip');
+    if (mockCredential) {
+      setText('#preflightRole', mockCredential.name);
+      if (initialsNode) initialsNode.textContent = initials(mockCredential.name);
+    }
+
     var trainerOnly = document.querySelectorAll('.trainer-only');
     var studentOnly = document.querySelectorAll('.student-only');
     Array.prototype.forEach.call(trainerOnly, function (node) {
@@ -121,7 +160,7 @@
       node.hidden = role !== 'student';
     });
 
-    setText('#roleChip', role === 'student' ? 'Student' : 'Trainer');
+    setText('#roleChip', role === 'student' ? 'Student' : ('Trainer · ' + (SUBJECT_LABELS[subject] || 'Mathematics')));
     setText('#selfName', role === 'student' ? 'You' : 'You');
     setText('#peerName', role === 'student' ? 'Trainer' : 'Student');
 
