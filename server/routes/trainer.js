@@ -1010,13 +1010,14 @@ router.post('/sessions/:sessionId/quiz/pass', auth.loadSession, async function (
        current count — prior topic attempts and prior retry scores are excluded. */
     const attempts = session.quiz.attempts || [];
 
-    /* Count only correct attempts for the active topic assessment round.
-       An attempt 'belongs' to the active topic if its topicId matches
-       the session's activeTopicId — no timestamp inference or heuristics. */
+    /* Count only correct attempts for the active topic AND active round assessment round.
+       An attempt 'belongs' to the active topic/round if its topicId and roundId match
+       the session's activeTopicId and activeRoundId — no timestamp inference or heuristics. */
     const activeTopicId = session.activeTopicId;
+    const activeRoundId = session.activeRoundId || 1;
     const topicAttempts = attempts.filter(function (a) {
       if (!activeTopicId) return false;
-      return (a.topicId === activeTopicId);
+      return (a.topicId === activeTopicId && a.roundId === activeRoundId);
     });
 
     const correctCount = topicAttempts.filter(function (a) { return a.correct === true; }).length;
