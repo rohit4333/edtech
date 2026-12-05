@@ -184,6 +184,7 @@ router.post('/sessions/:sessionId/quiz/answers', auth.loadSession, async functio
     const attempt = {
       id: 'attempt_' + Date.now() + '_' + question.id,
       questionId: question.id,
+      topicId: session.activeTopicId,
       optionIndex: optionIndex,
       correct: optionIndex === question.answerIndex,
       at: new Date().toISOString(),

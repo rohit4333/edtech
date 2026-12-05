@@ -13,7 +13,7 @@ rem   SKIP_SEED          - 'true' to skip database seeding (default: false)
 rem   SKIP_MIGRATIONS    - 'true' to skip migrations (default: false)
 rem   SKIP_LISTEN        - 'true' to skip starting the HTTP listener (default: false)
 rem 
-rem Example .env file (safe to commit as .env.example):
+rem Example .env file (safe to commit as .env.example — do not commit actual secrets):
 rem   DATABASE_MODE=mock
 rem   SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 rem   SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
@@ -24,36 +24,44 @@ rem   LOG_LEVEL=info
 rem   SKIP_SEED=false
 rem   SKIP_MIGRATIONS=false
 rem   SKIP_LISTEN=false
-
-rem Set defaults
-set DATABASE_MODE=%1
+rem 
+rem Load from .env file if environment variables not already set
+if defined SUPABASE_URL goto env_loaded
+if exist .env (
+  for /f "tokens=1* delims==" %%a in (.env) do (
+    set %%a=%%b
+  )
+)
+:env_loaded
+rem -- Derive command-line args from environment variables (avoids %10% ambiguity)
+set DATABASE_MODE=%DATABASE_MODE%
 if "%DATABASE_MODE%"=="" set DATABASE_MODE=mock
 
-set SUPABASE_URL=%2
+set SUPABASE_URL=%SUPABASE_URL%
 if "%SUPABASE_URL%"=="" goto env_error
 
-set SUPABASE_PUBLISHABLE_KEY=%3
+set SUPABASE_PUBLISHABLE_KEY=%SUPABASE_PUBLISHABLE_KEY%
 if "%SUPABASE_PUBLISHABLE_KEY%"=="" goto env_error
 
-set SUPABASE_SECRET_KEY=%4
+set SUPABASE_SECRET_KEY=%SUPABASE_SECRET_KEY%
 if "%SUPABASE_SECRET_KEY%"=="" goto env_error
 
-set PORT=%5
+set PORT=%PORT%
 if "%PORT%"=="" set PORT=4000
 
-set NODE_ENV=%6
+set NODE_ENV=%NODE_ENV%
 if "%NODE_ENV%"=="" set NODE_ENV=development
 
-set LOG_LEVEL=%7
+set LOG_LEVEL=%LOG_LEVEL%
 if "%LOG_LEVEL%"=="" set LOG_LEVEL=info
 
-set SKIP_SEED=%8
+set SKIP_SEED=%SKIP_SEED%
 if "%SKIP_SEED%"=="" set SKIP_SEED=false
 
-set SKIP_MIGRATIONS=%9
+set SKIP_MIGRATIONS=%SKIP_MIGRATIONS%
 if "%SKIP_MIGRATIONS%"=="" set SKIP_MIGRATIONS=false
 
-set SKIP_LISTEN=%10
+set SKIP_LISTEN=%SKIP_LISTEN%
 if "%SKIP_LISTEN%"=="" set SKIP_LISTEN=false
 
 rem Start the Node.js server
@@ -64,19 +72,11 @@ exit /b 0
 
 :env_error
 echo.
-echo Usage: start.bat <DATABASE_MODE> <SUPABASE_URL> <SUPABASE_PUBLISHABLE_KEY> <SUPABASE_SECRET_KEY> [PORT] [NODE_ENV] [LOG_LEVEL] [SKIP_SEED] [SKIP_MIGRATIONS] [SKIP_LISTEN]
+echo Usage: start.bat [DATABASE_MODE] [SUPABASE_URL] [SUPABASE_PUBLISHABLE_KEY] [SUPABASE_SECRET_KEY] [PORT] [NODE_ENV] [LOG_LEVEL] [SKIP_SEED] [SKIP_MIGRATIONS] [SKIP_LISTEN]
 echo.
-echo Example:
-echo   start.bat mock https://ydsiyighkqzdctpxctqc.supabase.co sb_publishable_key sb_secret_key
-echo.
-echo Required environment variables (or command-line arguments):
-echo   DATABASE_MODE       - 'mock' or 'supabase'
-echo   SUPABASE_URL       - Supabase project URL
-echo   SUPABASE_PUBLISHABLE_KEY - Supabase publishable key
-echo   SUPABASE_SECRET_KEY - Supabase service role key
+echo Or set environment variables: DATABASE_MODE, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY, PORT, NODE_ENV, LOG_LEVEL, SKIP_SEED, SKIP_MIGRATIONS, SKIP_LISTEN
 echo.
 echo The Supabase secret previously committed must be considered compromised.
 echo The repository owner must revoke/rotate it in the Supabase Dashboard.
 echo.
-
 exit /b 1
