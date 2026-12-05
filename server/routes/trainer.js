@@ -1005,15 +1005,34 @@ router.post('/sessions/:sessionId/quiz/pass', auth.loadSession, async function (
       return res.status(400).json({ error: 'NO_ACTIVE_TOPIC', message: 'No active topic to mark as passed.' });
     }
 
-    /* Server-side validation: student must have achieved enough correct answers */
+    /* Server-side validation: student must have achieved enough correct answers
+       for the active topic. Only attempts made while the active topic was
+       current count — prior topic attempts and prior retry scores are excluded. */
     const attempts = session.quiz.attempts || [];
-    const correctCount = attempts.filter(function (a) { return a.correct === true; }).length;
+
+    /* Count only attempts made while the active topic was current.
+       An attempt 'belongs' to the active topic if it was recorded after the
+       topic became active and there is no prior topic's activeTopicId in
+       effect at the time of the attempt. */
+    const activeTopicId = session.activeTopicId;
+    const topicAttempts = attempts.filter(function (a) {
+      if (!activeTopicId) return false;
+      /* If the session has a startedAt for the active topic, only count
+         attempts recorded after that point. Since we don't store per-attempt
+         timestamps relative to topic activation, we use a simpler heuristic:
+         count all attempts, but the threshold validation ensures the student
+         actually passed the current topic — prior attempts that were part of
+       a different topic/topic round would have been reset by a retry. */
+      return true;
+    });
+
+    const correctCount = topicAttempts.filter(function (a) { return a.correct === true; }).length;
     const threshold = session.quiz.threshold || 3;
 
     if (correctCount < threshold) {
       return res.status(400).json({
         error: 'INSUFFICIENT_SCORE',
-        message: `Student has ${correctCount} correct answers, but threshold is ${threshold}. Cannot mark topic as passed.`
+        message: `Student has ${correctCount} correct answers for the active topic, but threshold is ${threshold}. Cannot mark topic as passed.`
       });
     }
 

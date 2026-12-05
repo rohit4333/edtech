@@ -499,7 +499,7 @@
   var board = $('.board');
   var quizLaunch = $('#quizLaunch');
   var quizExit = $('#quizExit');
-  var quizThresholdSelector = $('#quizThresholdSelector');
+  var quizThresholdSelector = $('#thresholdSelector');
   var quizThresholdRadios = $$('input[name="quizThreshold"]', quizThresholdSelector);
   var trainerQuizThreshold = 3; /* default, overridden by selector */
   var teachingMode = 'guide'; /* 'guide' or 'self_teaching', persisted per session */
@@ -1141,6 +1141,11 @@
     captureGuide(session);
     var quiz = session && session.quiz;
     quizState.serverLive = Boolean(quiz && quiz.status === 'live');
+    /* Hydrate teaching mode from session state */
+    if (session.teachingMode) {
+      teachingMode = session.teachingMode;
+    }
+    updateTeachingModeDisplay();
     syncQuizLaunchControl();
     var source = quiz && quiz.questions;
     if (!Array.isArray(source) || !source.length) return false;
@@ -1316,31 +1321,14 @@
     if (sessionId && hasApiAccess()) {
       clearTimeout(modeChangeTimeout);
       modeChangeTimeout = setTimeout(function () {
-        fetch('/trainer/sessions/' + encodeURIComponent(sessionId) + '/teaching-mode', {
+        apiRequest('/trainer/sessions/' + encodeURIComponent(sessionId) + '/teaching-mode', {
           method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({ mode: teachingMode })
-        })
-        .then(function (response) {
-          if (!response.ok) throw new Error('Network error');
-          return response.json();
+          body: { mode: teachingMode }
         })
         .then(function (data) {
           /* Server responds with updated session state */
           if (data && data.session) {
-            syncQuizFromServer(data.session);
-          }
-        })
-        .catch(function (error) {
-          console.error('Teaching mode change error:', error);
-          /* Revert local state on failure */
-          teachingMode = teachingMode === 'guide' ? 'self_teaching' : 'guide';
-          updateTeachingModeDisplay();
-        });
-      }, 100);
-    }
+            syncQuizFromServer(data.session);          }        })        .catch(function (error) {          console.error('Teaching mode change error:', error);          /* Revert local state on failure */          teachingMode = teachingMode === 'guide' ? 'self_teaching' : 'guide';          updateTeachingModeDisplay();        });      }, 100);    }
   }
 
   /* Threshold selector UI: trainer selects 2 or 3 correct answers to pass */
@@ -2472,6 +2460,135 @@
       addRecheckQuestion();
     });
   quizSubmit && quizSubmit.addEventListener('click', submitQuizAnswer);
+
+  /* Trainer progression controls for topic-wise quiz */
+  var quizPassBtn = $('#quizPassBtn');
+  var quizRetryBtn = $('#quizRetryBtn');
+  var quizConfirmNextBtn = $('#quizConfirmNextBtn');
+  var quizTopicState = $('#quizTopicState');
+
+  /* Update topic state display from authoritative server state */
+  function updateTopicStateDisplay() {
+    if (!sessionId || !quizTopicState) return;
+    var state = quizState.topicStates || {};
+    var topics = Object.keys(state).filter(function (k) { return state[k] && state[k].status; });
+    if (topics.length > 0) {
+      var currentTopic = state[quizState.activeTopicId] || {};
+      quizTopicState.textContent = currentTopic.status || 'Locked';
+      quizTopicState.title = currentTopic.status || '';
+      /* Show/hide progression controls based on topic state */
+      var isPassed = currentTopic.status === 'Passed';
+      var isRetry = currentTopic.status === 'Quiz Pending';
+      quizPassBtn.hidden = isTrainer ? false : true;
+      quizRetryBtn.hidden = isTrainer ? !isRetry : true;
+      quizConfirmNextBtn.hidden = isTrainer ? !isPassed : true;
+    }
+  }
+
+  /* Topic Passed — trainer marks topic as passed via server */
+  if (quizPassBtn) {
+    quizPassBtn.addEventListener('click', function () {
+      if (!isTrainer) return;
+      if (!sessionId || !hasApiAccess()) return;
+      fetch('/trainer/sessions/' + encodeURIComponent(sessionId) + '/quiz/pass', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({})
+      })
+      .then(function (response) {
+        if (!response.ok) throw new Error('Network error');
+        return response.json();
+      })
+      .then(function (data) {
+        if (data && data.session) {
+          syncQuizFromServer(data.session);
+          updateTopicStateDisplay();
+        }
+      })
+      .catch(function (error) {
+        console.error('Topic pass error:', error);
+        toast('Failed to mark topic as passed: ' + error.message);
+      });
+    });
+  }
+
+  /* Topic Retry — trainer resets topic to retry round */
+  if (quizRetryBtn) {
+    quizRetryBtn.addEventListener('click', function () {
+      if (!isTrainer) return;
+      if (!sessionId || !hasApiAccess()) return;
+      fetch('/trainer/sessions/' + encodeURIComponent(sessionId) + '/quiz/retry', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({})
+      })
+      .then(function (response) {
+        if (!response.ok) throw new Error('Network error');
+        return response.json();
+      })
+      .then(function (data) {
+        if (data && data.session) {
+          syncQuizFromServer(data.session);
+          updateTopicStateDisplay();
+        }
+      })
+      .catch(function (error) {
+        console.error('Topic retry error:', error);
+        toast('Failed to retry topic: ' + error.message);
+      });
+    });
+  }
+
+  /* Confirm Next Topic — trainer confirms topic completion */
+  if (quizConfirmNextBtn) {
+    quizConfirmNextBtn.addEventListener('click', function () {
+      if (!isTrainer) return;
+      if (!sessionId || !hasApiAccess()) return;
+      fetch('/trainer/sessions/' + encodeURIComponent(sessionId) + '/quiz/confirm-next', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({})
+      })
+      .then(function (response) {
+        if (!response.ok) throw new Error('Network error');
+        return response.json();
+      })
+      .then(function (data) {
+        if (data && data.session) {
+          syncQuizFromServer(data.session);
+          updateTopicStateDisplay();
+        }
+      })
+      .catch(function (error) {
+        console.error('Confirm next error:', error);
+        toast('Failed to confirm next topic: ' + error.message);
+      });
+    });
+  }
+
+  /* Refresh topic state display on relevant realtime events */
+  if (handleSessionEvent) {
+    var originalHandle = handleSessionEvent;
+    handleSessionEvent = function(event) {
+      originalHandle(event);
+      if (event.event && (event.event === 'topic.passed' || event.event === 'topic.retry' || event.event === 'topic.completed')) {
+        updateTopicStateDisplay();
+      }
+    };
+  }
+
+  /* Initial topic state display update */
+  if (quizTopicState) {
+    setTimeout(function () {
+      updateTopicStateDisplay();
+    }, 100);
+  }
 
   quizHint && quizHint.addEventListener('click', requestHint);
 

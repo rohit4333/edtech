@@ -146,8 +146,13 @@ router.post('/sessions/:sessionId/quiz/answers', auth.loadSession, async functio
       .status(409)
       .json({ error: 'WRONG_QUESTION', message: 'This is not the current question.' });
   }
+  /* Check if this question was already answered in the current assessment round.
+     - If the active topic is in 'Quiz Pending' state (retry round), allow re-answering.
+     - Otherwise, reject duplicate submissions within the same round. */
+  const isRetryRound = session.topicStates && session.topicStates[session.activeTopicId] && session.topicStates[session.activeTopicId].status === 'Quiz Pending';
+
   const alreadyAnswered = session.quiz.attempts.some(function (item) {
-    return item.questionId === question.id;
+    return item.questionId === question.id && !isRetryRound;
   });
   if (alreadyAnswered) {
     return res

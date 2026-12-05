@@ -481,6 +481,7 @@ function toStudentSession(session, options) {
       pack: session.pack,
       plannerGuide: plannerGuideFor(session, 'student'),
       mastery: session.mastery,
+      teachingMode: session.teachingMode,
       recording: session.recording,
       rtc: {
         provider: session.rtc.provider,

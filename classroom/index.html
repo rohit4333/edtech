@@ -1036,6 +1036,16 @@
                 <button class="btn btn-light btn-sm" id="quizExit" type="button">
                   Back to board
                 </button>
+                <!-- Trainer progression controls -->
+                <div class="quiz-progression" hidden>
+                  <span class="quiz-progression-label">Topic progress:</span>
+                  <span id="quizTopicState" class="quiz-progression-state"></span>
+                  <div class="quiz-progression-actions">
+                    <button class="btn btn-coral btn-xs quiz-action quiz-pass" type="button" hidden>Topic Passed</button>
+                    <button class="btn btn-outline btn-xs quiz-action quiz-retry" type="button" hidden>Retry</button>
+                    <button class="btn btn-primary btn-xs quiz-action quiz-confirm-next" type="button" hidden>Next Topic</button>
+                  </div>
+                </div>
               </div>
             </header>
             <div class="quiz-split">
