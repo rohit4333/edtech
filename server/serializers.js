@@ -243,6 +243,7 @@ function trainerQuiz(session) {
     phase: session.quiz.phase,
     currentQuestionId: session.quiz.currentQuestionId,
     startedAt: session.quiz.startedAt,
+    threshold: session.quiz.threshold,
     readiness: readiness(session),
     questions: quizQuestionsFor(session).map(function (question) {
       var view = {
@@ -441,6 +442,8 @@ function toTrainerSession(session) {
     mastery: session.mastery,
     recording: session.recording,
     rtc: session.rtc,
+    topicStates: session.topicStates,
+    teachingMode: session.teachingMode,
     planner: session.planner.map(function (item) {
       return Object.assign({}, item);
     }),

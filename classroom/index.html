@@ -224,6 +224,15 @@
             <span class="label">Join call</span>
             <span class="board-action-label">Call</span>
           </button>
+          <div class="teaching-mode-toggle" role="button"
+            aria-label="Toggle teaching mode"
+            tabindex="0">
+            <span class="mode-label">Mode: </span>
+            <span id="teachingModeDisplay">Guide Mode</span>
+            <svg class="mode-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 12h14M12 5l7 7-7 7" />
+            </svg>
+          </div>
           <button
             class="btn btn-ghost btn-sm invite"
             type="button"
@@ -992,6 +1001,24 @@
               </header>
               <div class="trainer-panel-body" id="trainerInstructions" aria-live="polite"></div>
             </aside>
+            <div class="threshold-selector" id="thresholdSelector" role="dialog" aria-modal="true" hidden>
+              <div class="threshold-selector-content">
+                <h3>Set Passing Threshold</h3>
+                <p>Select how many correct answers are needed to pass the topic:</p>
+                <label class="threshold-option">
+                  <input type="radio" name="quizThreshold" value="2" required>
+                  2 correct answers to pass
+                </label>
+                <label class="threshold-option">
+                  <input type="radio" name="quizThreshold" value="3">
+                  3 correct answers to pass
+                </label>
+                <div class="threshold-selector-actions">
+                  <button class="btn btn-coral" id="thresholdCancel">Cancel</button>
+                  <button class="btn btn-primary" id="thresholdStart">Start Quiz</button>
+                </div>
+              </div>
+            </div>
           </section>
 
           <!-- ============================================== quiz mode stage -->

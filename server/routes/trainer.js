@@ -740,6 +740,20 @@ router.post('/sessions/:sessionId/quiz/launch', auth.loadSession, async function
       conceptId = first && first.id ? String(first.id) : null;
     }
 
+    /* Trainer selects threshold: 2 or 3 correct answers to pass.
+       Defaults to 3 if not specified, but validate against question count. */
+    const body = req.body || {};
+    const threshold = Number(body.threshold) || 3;
+    const questionCount = (req.sessionRecord.quiz && req.sessionRecord.quiz.questions
+      ? req.sessionRecord.quiz.questions.length
+      : 0);
+    if (threshold > questionCount) {
+      return res.status(400).json({
+        error: 'INVALID_THRESHOLD',
+        message: `Threshold ${threshold} exceeds ${questionCount} questions. Reduce threshold or add more questions.`
+      });
+    }
+
     const updated = await db.updateSession(req.sessionRecord.id, function (session) {
       session.quiz.status = 'live';
       session.quiz.phase = 'answering';
@@ -756,12 +770,15 @@ router.post('/sessions/:sessionId/quiz/launch', auth.loadSession, async function
         question.conceptId = conceptId;
         question.concept_id = conceptId;
       });
+      /* Store the configured passing threshold */
+      session.quiz.threshold = threshold;
       return session;
     });
 
     realtime.publish(updated.id, 'quiz.launched', {
       questionCount: updated.quiz.questions.length,
       currentQuestionId: updated.quiz.currentQuestionId,
+      threshold: updated.quiz.threshold,
     });
     return res.json({ session: serializers.toTrainerSession(updated) });
   } catch (error) {
@@ -968,6 +985,172 @@ router.post('/sessions/:sessionId/quiz/next', auth.loadSession, async function (
       return session;
     });
     realtime.publish(updated.id, 'quiz.question.changed', { currentQuestionId: next.id });
+
+    return res.json({ session: serializers.toTrainerSession(updated) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+/* Trainer confirms student met the passing threshold.
+   This does NOT auto-complete the topic or unlock the next — the trainer
+   must explicitly confirm "Next Topic" separately, which then marks the
+   previous topic as "Completed" and unlocks the next topic. */
+router.post('/sessions/:sessionId/quiz/pass', auth.loadSession, async function (req, res, next) {
+  try {
+    const session = req.sessionRecord;
+    const topicId = session.activeTopicId || session.quiz.currentQuestionId || (session.quiz.questions && session.quiz.questions[0] && session.quiz.questions[0].id);
+
+    if (!topicId) {
+      return res.status(400).json({ error: 'NO_ACTIVE_TOPIC', message: 'No active topic to mark as passed.' });
+    }
+
+    /* Server-side validation: student must have achieved enough correct answers */
+    const attempts = session.quiz.attempts || [];
+    const correctCount = attempts.filter(function (a) { return a.correct === true; }).length;
+    const threshold = session.quiz.threshold || 3;
+
+    if (correctCount < threshold) {
+      return res.status(400).json({
+        error: 'INSUFFICIENT_SCORE',
+        message: `Student has ${correctCount} correct answers, but threshold is ${threshold}. Cannot mark topic as passed.`
+      });
+    }
+
+    session.topicStates = session.topicStates || {};
+    // Mark current topic as Passed (awaiting trainer confirmation)
+    // Does NOT mark as "Completed" or unlock next topic
+    session.topicStates[topicId] = {
+      status: 'Passed',
+      passedAt: new Date().toISOString(),
+      passedBy: req.user.id
+    };
+
+    const updated = await db.updateSession(session.id, function () {
+      return session;
+    });
+
+    realtime.publish(updated.id, 'topic.passed', {
+      topicId,
+      status: 'Passed',
+      passedBy: req.user.id
+    });
+
+    return res.json({ session: serializers.toTrainerSession(updated) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+/* Trainer initiates a retry for a failed topic.
+   Resets the topic state to Quiz Pending and resets the current quiz,
+   preserving the attempts history (student's prior attempts are kept). */
+router.post('/sessions/:sessionId/quiz/retry', auth.loadSession, async function (req, res, next) {
+  try {
+    const session = req.sessionRecord;
+    const topicId = session.activeTopicId || session.quiz.currentQuestionId || (session.quiz.questions && session.quiz.questions[0] && session.quiz.questions[0].id);
+
+    if (!topicId) {
+      return res.status(400).json({ error: 'NO_ACTIVE_TOPIC', message: 'No active topic to retry.' });
+    }
+
+    session.topicStates = session.topicStates || {};
+    // Reset topic state to Quiz Pending
+    session.topicStates[topicId] = {
+      status: 'Quiz Pending',
+      resetAt: new Date().toISOString()
+    };
+
+    // Reset current quiz state while preserving attempts history
+    session.quiz.reveals = [];
+    session.quiz.phase = 'answering';
+    session.quiz.currentQuestionId = session.quiz.questions[0] ? session.quiz.questions[0].id : null;
+    session.quiz.liveSelections = {};
+    // Note: session.quiz.attempts preserved for history/retrospect
+
+    const updated = await db.updateSession(session.id, function () {
+      return session;
+    });
+
+    realtime.publish(updated.id, 'topic.retry', {
+      topicId,
+      status: 'Quiz Pending'
+    });
+
+    return res.json({ session: serializers.toTrainerSession(updated) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+/* Trainer confirms "Next Topic" — marks the previous topic as "Completed"
+   and unlocks the next topic in the planner. */
+router.post('/sessions/:sessionId/quiz/confirm-next', auth.loadSession, async function (req, res, next) {
+  try {
+    const session = req.sessionRecord;
+    const topicId = session.activeTopicId;
+
+    if (!topicId) {
+      return res.status(400).json({ error: 'NO_ACTIVE_TOPIC', message: 'No active topic to confirm.' });
+    }
+
+    session.topicStates = session.topicStates || {};
+    // Mark current topic as Completed
+    session.topicStates[topicId] = {
+      status: 'Completed',
+      completedAt: new Date().toISOString(),
+      completedBy: req.user.id
+    };
+
+    // Unlock next topic if available
+    const nextTopicId = computeNextTopicId(session);
+    if (nextTopicId) {
+      session.activeTopicId = nextTopicId;
+      session.topicStates[nextTopicId] = { status: 'In Progress', startedAt: new Date().toISOString() };
+    } else {
+      session.activeTopicId = null;
+    }
+
+    const updated = await db.updateSession(session.id, function () {
+      return session;
+    });
+
+    realtime.publish(updated.id, 'topic.completed', {
+      topicId,
+      status: 'Completed',
+      completedBy: req.user.id,
+      nextTopicId: session.activeTopicId
+    });
+
+    return res.json({ session: serializers.toTrainerSession(updated) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+/* PATCH /teaching-mode - Trainer sets the teaching mode for the session.
+   Only trainer or founder can change the mode. Mode values: "guide" or "self_teaching". */
+router.patch('/sessions/:sessionId/teaching-mode', auth.loadSession, auth.requireRole('trainer', 'founder'), async function (req, res, next) {
+  try {
+    const body = req.body || {};
+    const mode = String(body.mode || '').toLowerCase();
+    if (mode !== 'guide' && mode !== 'self_teaching') {
+      return res.status(400).json({
+        error: 'INVALID_MODE',
+        message: 'Mode must be "guide" or "self_teaching"'
+      });
+    }
+
+    const updated = await db.updateSession(req.sessionRecord.id, function (session) {
+      session.teachingMode = mode;
+      return session;
+    });
+
+    realtime.publish(updated.id, 'teaching.mode.changed', {
+      mode: updated.teachingMode,
+      changedBy: req.user.id,
+      changedAt: new Date().toISOString()
+    });
 
     return res.json({ session: serializers.toTrainerSession(updated) });
   } catch (error) {
@@ -1393,5 +1576,37 @@ router.post('/copilot/query', async function (req, res, next) {
     return next(error);
   }
 });
+
+/* Compute the next topic ID after the current one, based on planner items.
+   Returns the next planner item's id that is not yet marked done, or null. */
+function computeNextTopicId(session) {
+  const planner = session.planner || [];
+
+  /* Find the index of the current topic in the planner */
+  let currentIndex = -1;
+  planner.forEach(function (item, index) {
+    if (item.id === session.activeTopicId) {
+      currentIndex = index;
+    }
+  });
+
+  /* Search forward for the next incomplete item */
+  if (currentIndex >= 0 && currentIndex < planner.length - 1) {
+    for (let i = currentIndex + 1; i < planner.length; i += 1) {
+      if (!planner[i].done) {
+        return planner[i].id;
+      }
+    }
+  }
+
+  /* If no current topic or all remaining are done, find the first incomplete */
+  for (let i = 0; i < planner.length; i += 1) {
+    if (!planner[i].done) {
+      return planner[i].id;
+    }
+  }
+
+  return null;
+}
 
 module.exports = router;

@@ -77,23 +77,6 @@ router.post('/sessions/:sessionId/quiz/selection', auth.loadSession, function (r
       message: 'Selection is available only while the question is answerable.',
     });
   }
-  if (session.quiz.currentQuestionId && question.id !== session.quiz.currentQuestionId) {
-    return res
-      .status(409)
-      .json({ error: 'WRONG_QUESTION', message: 'This is not the current question.' });
-  }
-  const attempts = Array.isArray(session.quiz.attempts) ? session.quiz.attempts : [];
-  if (
-    attempts.some(function (item) {
-      return item.questionId === question.id;
-    })
-  ) {
-    return res.status(409).json({
-      error: 'ALREADY_ANSWERED',
-      message: 'The saved choice cannot be changed after submission.',
-    });
-  }
-
   const at = new Date().toISOString();
   return Promise.resolve(
     db.updateSession(session.id, function (current) {

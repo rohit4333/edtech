@@ -379,16 +379,15 @@ function listPacksForStudent(studentId) {
   });
 }
 
-function listSessionsForUser(user) {
-  return listAllSessions().then(function (sessions) {
-    return sessions.filter(function (session) {
-      if (!user) return false;
-      if (user.role === 'founder') return true;
-      if (user.role === 'trainer') return session.trainerId === user.id;
-      if (user.role === 'student') return session.studentId === user.id;
-      if (user.role === 'parent' && user.childId) return session.studentId === user.childId;
-      return false;
-    });
+async function listSessionsForUser(user) {
+  const sessions = await listAllSessions();
+  return sessions.filter(function (session) {
+    if (!user) return false;
+    if (user.role === 'founder') return true;
+    if (user.role === 'trainer') return session.trainerId === user.id;
+    if (user.role === 'student') return session.studentId === user.id;
+    if (user.role === 'parent' && user.childId) return session.studentId === user.childId;
+    return false;
   });
 }
 

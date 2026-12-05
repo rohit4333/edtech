@@ -1,19 +1,19 @@
 {
-  "at": "2026-11-28T00:38:25.118Z",
-  "base": "http://127.0.0.1:4004",
+  "at": "2026-12-04T09:57:31.869Z",
+  "base": "http://127.0.0.1:4014",
   "total": 37,
-  "passed": 36,
+  "passed": 27,
   "skipped": 1,
-  "failed": 0,
+  "failed": 9,
   "results": [
     {
       "name": "health",
-      "at": "2026-11-28T00:38:22.723Z",
+      "at": "2026-12-04T09:57:31.309Z",
       "ok": true,
       "detail": {
         "ok": true,
         "status": 200,
-        "ms": 59,
+        "ms": 54,
         "body": {
           "ok": true,
           "service": "mathify-server",
@@ -21,17 +21,19 @@
           "database": "mock",
           "supabaseConfigured": true,
           "realtime": "mock"
-        }
+        },
+        "database": "mock",
+        "expectedCredits": 8
       }
     },
     {
       "name": "private git config is not served",
-      "at": "2026-11-28T00:38:22.785Z",
+      "at": "2026-12-04T09:57:31.365Z",
       "ok": true,
       "detail": {
         "ok": true,
         "status": 404,
-        "ms": 5,
+        "ms": 6,
         "body": {
           "error": "NOT_FOUND",
           "message": "No such endpoint."
@@ -40,7 +42,7 @@
     },
     {
       "name": "anonymous /api/auth/me is rejected",
-      "at": "2026-11-28T00:38:22.791Z",
+      "at": "2026-12-04T09:57:31.371Z",
       "ok": true,
       "detail": {
         "ok": true,
@@ -54,12 +56,12 @@
     },
     {
       "name": "login trainer",
-      "at": "2026-11-28T00:38:22.795Z",
+      "at": "2026-12-04T09:57:31.375Z",
       "ok": true,
       "detail": {
         "ok": true,
         "status": 200,
-        "ms": 58,
+        "ms": 53,
         "body": {
           "token": "[redacted]",
           "refreshToken": "[redacted]",
@@ -67,7 +69,12 @@
           "user": {
             "id": "usr_trainer_001",
             "name": "Ananya Rao",
-            "role": "trainer"
+            "role": "trainer",
+            "username": "Leader",
+            "avatarId": "coral",
+            "avatarColor": "#F47564",
+            "initials": "LE",
+            "hasProfilePicture": false
           }
         },
         "role": "trainer"
@@ -75,49 +82,7 @@
     },
     {
       "name": "login student",
-      "at": "2026-11-28T00:38:22.853Z",
-      "ok": true,
-      "detail": {
-        "ok": true,
-        "status": 200,
-        "ms": 59,
-        "body": {
-          "token": "[redacted]",
-          "refreshToken": "[redacted]",
-          "rememberSeconds": 2592000,
-          "user": {
-            "id": "usr_student_001",
-            "name": "Ishaan Verma",
-            "role": "student"
-          }
-        },
-        "role": "student"
-      }
-    },
-    {
-      "name": "login founder",
-      "at": "2026-11-28T00:38:22.912Z",
-      "ok": true,
-      "detail": {
-        "ok": true,
-        "status": 200,
-        "ms": 56,
-        "body": {
-          "token": "[redacted]",
-          "refreshToken": "[redacted]",
-          "rememberSeconds": 2592000,
-          "user": {
-            "id": "usr_founder_001",
-            "name": "Rohit Vishwakarma",
-            "role": "founder"
-          }
-        },
-        "role": "founder"
-      }
-    },
-    {
-      "name": "login parent",
-      "at": "2026-11-28T00:38:22.968Z",
+      "at": "2026-12-04T09:57:31.428Z",
       "ok": true,
       "detail": {
         "ok": true,
@@ -128,9 +93,66 @@
           "refreshToken": "[redacted]",
           "rememberSeconds": 2592000,
           "user": {
+            "id": "usr_student_001",
+            "name": "Ishaan Verma",
+            "role": "student",
+            "username": "smarty",
+            "avatarId": "teal",
+            "avatarColor": "#2F8F83",
+            "initials": "SM",
+            "hasProfilePicture": false
+          }
+        },
+        "role": "student"
+      }
+    },
+    {
+      "name": "login founder",
+      "at": "2026-12-04T09:57:31.480Z",
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "status": 200,
+        "ms": 48,
+        "body": {
+          "token": "[redacted]",
+          "refreshToken": "[redacted]",
+          "rememberSeconds": 2592000,
+          "user": {
+            "id": "usr_founder_001",
+            "name": "Rohit Vishwakarma",
+            "role": "founder",
+            "username": "Founder",
+            "avatarId": "ink",
+            "avatarColor": "#2B2926",
+            "initials": "FO",
+            "hasProfilePicture": false
+          }
+        },
+        "role": "founder"
+      }
+    },
+    {
+      "name": "login parent",
+      "at": "2026-12-04T09:57:31.528Z",
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "status": 200,
+        "ms": 46,
+        "body": {
+          "token": "[redacted]",
+          "refreshToken": "[redacted]",
+          "rememberSeconds": 2592000,
+          "user": {
             "id": "usr_parent_001",
             "name": "Priya Verma",
-            "role": "parent"
+            "role": "parent",
+            "username": "Parent",
+            "avatarId": "blue",
+            "avatarColor": "#4666A6",
+            "initials": "PA",
+            "hasProfilePicture": false
           }
         },
         "role": "parent"
@@ -138,12 +160,12 @@
     },
     {
       "name": "login relationship_manager",
-      "at": "2026-11-28T00:38:23.020Z",
+      "at": "2026-12-04T09:57:31.575Z",
       "ok": true,
       "detail": {
         "ok": true,
         "status": 200,
-        "ms": 51,
+        "ms": 46,
         "body": {
           "token": "[redacted]",
           "refreshToken": "[redacted]",
@@ -151,7 +173,12 @@
           "user": {
             "id": "usr_rm_001",
             "name": "Meera Nair",
-            "role": "relationship_manager"
+            "role": "relationship_manager",
+            "username": "RM",
+            "avatarId": "violet",
+            "avatarColor": "#7B5EA7",
+            "initials": "RM",
+            "hasProfilePicture": false
           }
         },
         "role": "relationship_manager"
@@ -159,12 +186,12 @@
     },
     {
       "name": "login planner",
-      "at": "2026-11-28T00:38:23.071Z",
+      "at": "2026-12-04T09:57:31.621Z",
       "ok": true,
       "detail": {
         "ok": true,
         "status": 200,
-        "ms": 51,
+        "ms": 48,
         "body": {
           "token": "[redacted]",
           "refreshToken": "[redacted]",
@@ -172,15 +199,20 @@
           "user": {
             "id": "usr_planner_001",
             "name": "Planner Agent",
-            "role": "planner_agent"
+            "role": "planner_agent",
+            "username": "Planner",
+            "avatarId": "sage",
+            "avatarColor": "#6F8F6A",
+            "initials": "PL",
+            "hasProfilePicture": false
           }
         },
         "role": "planner_agent"
       }
     },
     {
-      "name": "student dashboard credits are 8",
-      "at": "2026-11-28T00:38:23.122Z",
+      "name": "student dashboard credits match the seeded store",
+      "at": "2026-12-04T09:57:31.669Z",
       "ok": true,
       "detail": {
         "ok": true,
@@ -210,34 +242,12 @@
               "sessionsRemaining": 8
             },
             "streak": 12,
-            "mastery": 72,
+            "mastery": 0,
             "questionTotals": {
-              "attempted": 6,
-              "solved": 5
+              "attempted": 3,
+              "solved": 2
             },
-            "nextSession": {
-              "id": "ses_math_001",
-              "title": "Ratios · Lesson 15",
-              "startedAt": "2026-11-25T16:30:00+05:30",
-              "status": "live",
-              "subject": {
-                "subject": "math",
-                "label": "Mathematics",
-                "shortLabel": "Math",
-                "workspace": "board",
-                "strands": [
-                  "Number",
-                  "Patterns",
-                  "Shape and space",
-                  "Measurement",
-                  "Data",
-                  "Reasoning"
-                ]
-              },
-              "trainer": {
-                "name": "Ananya Rao"
-              }
-            },
+            "nextSession": null,
             "recordings": [
               {
                 "id": "ses_math_000",
@@ -285,7 +295,7 @@
               {
                 "id": "mastery_ratios",
                 "title": "Ratios",
-                "progress": 72,
+                "progress": 0,
                 "status": "in-progress"
               },
               {
@@ -297,12 +307,13 @@
             ]
           }
         },
-        "credits": 8
+        "credits": 8,
+        "expectedCredits": 8
       }
     },
     {
       "name": "student dashboard has no private fields",
-      "at": "2026-11-28T00:38:23.127Z",
+      "at": "2026-12-04T09:57:31.673Z",
       "ok": true,
       "detail": {
         "ok": true,
@@ -312,7 +323,7 @@
     },
     {
       "name": "trainer dashboard",
-      "at": "2026-11-28T00:38:23.131Z",
+      "at": "2026-12-04T09:57:31.677Z",
       "ok": true,
       "detail": {
         "ok": true,
@@ -346,25 +357,12 @@
               "sessionsTaken": 0,
               "sessionsRemaining": 0,
               "studentsNext": 1,
-              "needsAttention": 4
+              "needsAttention": 5
             },
             "nextSession": null,
             "today": [],
             "subjectSummary": [],
             "attention": [
-              {
-                "id": "planning_ses_math_001",
-                "kind": "planning",
-                "title": "2 planner steps still open",
-                "meta": "Ratios · Lesson 15",
-                "sessionId": "ses_math_001",
-                "student": {
-                  "name": "Ishaan Verma"
-                },
-                "status": "today",
-                "action": "open_planner",
-                "source": "planner_items"
-              },
               {
                 "id": "attendance_ses_math_002",
                 "kind": "attendance",
@@ -372,37 +370,88 @@
                 "meta": "Ratios · Lesson 16",
                 "sessionId": "ses_math_002",
                 "student": {
-                  "name": "Ishaan Verma"
+                  "name": "Ishaan Verma",
+                  "username": "smarty",
+                  "avatarId": "teal",
+                  "avatarColor": "#2F8F83",
+                  "initials": "SM",
+                  "hasProfilePicture": false
                 },
                 "status": "today",
                 "action": "open_register",
                 "source": "attendance_records"
               },
               {
-                "id": "attendance_ses_math_003",
-                "kind": "attendance",
-                "title": "Attendance not saved",
-                "meta": "Ratios · Lesson 17",
-                "sessionId": "ses_math_003",
+                "id": "quiz_ses_math_002",
+                "kind": "quiz",
+                "title": "Quiz ready to launch",
+                "meta": "Ratios · Lesson 16",
+                "sessionId": "ses_math_002",
                 "student": {
-                  "name": "Ishaan Verma"
+                  "name": "Ishaan Verma",
+                  "username": "smarty",
+                  "avatarId": "teal",
+                  "avatarColor": "#2F8F83",
+                  "initials": "SM",
+                  "hasProfilePicture": false
                 },
-                "status": "today",
-                "action": "open_register",
-                "source": "attendance_records"
+                "status": "info",
+                "action": "launch_quiz",
+                "source": "quizzes"
               },
               {
-                "id": "attendance_ses_math_001",
-                "kind": "attendance",
-                "title": "Attendance not saved",
+                "id": "drafts_ses_math_001",
+                "kind": "quiz",
+                "title": "1 AI draft awaiting review",
                 "meta": "Ratios · Lesson 15",
                 "sessionId": "ses_math_001",
                 "student": {
-                  "name": "Ishaan Verma"
+                  "name": "Ishaan Verma",
+                  "username": "smarty",
+                  "avatarId": "teal",
+                  "avatarColor": "#2F8F83",
+                  "initials": "SM",
+                  "hasProfilePicture": false
                 },
-                "status": "today",
-                "action": "open_register",
-                "source": "attendance_records"
+                "status": "info",
+                "action": "review_drafts",
+                "source": "quiz_drafts"
+              },
+              {
+                "id": "recording_ses_math_003",
+                "kind": "recording",
+                "title": "Recording link pending",
+                "meta": "Ratios · Lesson 17",
+                "sessionId": "ses_math_003",
+                "student": {
+                  "name": "Ishaan Verma",
+                  "username": "smarty",
+                  "avatarId": "teal",
+                  "avatarColor": "#2F8F83",
+                  "initials": "SM",
+                  "hasProfilePicture": false
+                },
+                "status": "later",
+                "action": "open_recap",
+                "source": "recordings"
+              },
+              {
+                "id": "recording_ses_math_001",
+                "kind": "recording",
+                "title": "Recording link pending",
+                "meta": "Ratios · Lesson 15",
+                "sessionId": "ses_math_001",
+                "student": {
+                  "name": "Ishaan Verma",
+                  "username": "smarty",
+                  "avatarId": "teal",
+                  "avatarColor": "#2F8F83",
+                  "initials": "SM",
+                  "hasProfilePicture": false
+                },
+                "status": "later",
+                "action": "open_recap",
+                "source": "recordings"
               }
             ],
             "metrics": {
@@ -416,7 +465,7 @@
                 "note": "Scoring bands are not configured yet."
               },
               "toReview": {
-                "value": 6,
+                "value": 3,
                 "source": "quiz_attempts"
               },
               "payout": {
@@ -443,24 +492,24 @@
     },
     {
       "name": "announcements list + unread",
-      "at": "2026-11-28T00:38:23.135Z",
+      "at": "2026-12-04T09:57:31.681Z",
       "ok": true,
       "detail": {
         "ok": true,
         "listStatus": 200,
         "unreadStatus": 200,
         "count": null,
-        "ms": 5
+        "ms": 6
       }
     },
     {
       "name": "parent-chat unread summary",
-      "at": "2026-11-28T00:38:23.141Z",
+      "at": "2026-12-04T09:57:31.688Z",
       "ok": true,
       "detail": {
         "ok": true,
         "status": 200,
-        "ms": 3,
+        "ms": 4,
         "body": {
           "total": 0,
           "unreadCount": 0,
@@ -476,7 +525,7 @@
     },
     {
       "name": "session state is role-safe",
-      "at": "2026-11-28T00:38:23.145Z",
+      "at": "2026-12-04T09:57:31.692Z",
       "ok": true,
       "detail": {
         "ok": true,
@@ -487,12 +536,12 @@
     },
     {
       "name": "LMS catalog",
-      "at": "2026-11-28T00:38:23.150Z",
+      "at": "2026-12-04T09:57:31.696Z",
       "ok": true,
       "detail": {
         "ok": true,
         "status": 200,
-        "ms": 9,
+        "ms": 11,
         "body": {
           "curricula": [
             {
@@ -5994,12 +6043,12 @@
     },
     {
       "name": "trainer assigned planners are read-only",
-      "at": "2026-11-28T00:38:23.160Z",
+      "at": "2026-12-04T09:57:31.708Z",
       "ok": true,
       "detail": {
         "ok": true,
         "status": 200,
-        "ms": 2,
+        "ms": 3,
         "body": {
           "assignedPlanners": [],
           "count": 0,
@@ -6009,33 +6058,33 @@
     },
     {
       "name": "trainer cannot mutate a planner",
-      "at": "2026-11-28T00:38:23.163Z",
+      "at": "2026-12-04T09:57:31.711Z",
       "ok": true,
       "detail": {
         "ok": true,
         "status": 403,
-        "ms": 5
+        "ms": 4
       }
     },
     {
       "name": "founder-only planner suggestions are gated",
-      "at": "2026-11-28T00:38:23.168Z",
+      "at": "2026-12-04T09:57:31.716Z",
       "ok": true,
       "detail": {
         "ok": true,
         "status": 403,
-        "ms": 3
+        "ms": 4
       }
     },
     {
       "name": "question totals present in student dashboard",
-      "at": "2026-11-28T00:38:23.172Z",
+      "at": "2026-12-04T09:57:31.720Z",
       "ok": true,
       "detail": {
         "ok": true,
         "totals": {
-          "attempted": 6,
-          "solved": 5
+          "attempted": 3,
+          "solved": 2
         },
         "status": 200,
         "ms": 3
@@ -6043,7 +6092,7 @@
     },
     {
       "name": "preflight page served with Join and presets",
-      "at": "2026-11-28T00:38:23.176Z",
+      "at": "2026-12-04T09:57:31.724Z",
       "ok": true,
       "detail": {
         "ok": true,
@@ -6062,63 +6111,63 @@
     },
     {
       "name": "trainer Join heartbeat starts server-owned timer",
-      "at": "2026-11-28T00:38:23.179Z",
+      "at": "2026-12-04T09:57:31.728Z",
       "ok": true,
       "detail": {
         "ok": true,
         "joinedStatus": 200,
         "stateStatus": 200,
         "trainerState": "active",
-        "beforeRunning": true,
+        "beforeRunning": false,
         "timerRunning": true,
         "timerSeconds": 0,
         "presenceEnded": false,
-        "ms": 9
+        "ms": 8
       }
     },
     {
       "name": "trainer board.opened handoff is visible to the child, child cannot publish it",
-      "at": "2026-11-28T00:38:23.192Z",
+      "at": "2026-12-04T09:57:31.740Z",
       "ok": true,
       "detail": {
         "ok": true,
         "deniedStatus": 403,
         "openedStatus": 200,
-        "handoffSeq": 32,
+        "handoffSeq": 36,
         "handoffPayload": {
           "opened": true
         },
         "safeKeys": true,
-        "ms": 11
+        "ms": 12
       }
     },
     {
       "name": "camera deck access menu and sticky scratch permission are live",
-      "at": "2026-11-28T00:38:23.203Z",
+      "at": "2026-12-04T09:57:31.753Z",
       "ok": true,
       "detail": {
         "ok": true,
         "missingMarkers": [],
         "defaultPermission": {
           "studentCanSketch": true,
-          "version": 2
+          "version": 0
         },
         "deniedStatus": 403,
         "revoked": {
           "studentCanSketch": false,
-          "version": 3
+          "version": 1
         },
         "restored": {
           "studentCanSketch": true,
-          "version": 4,
-          "updatedAt": "2026-11-28T00:38:23.221Z"
+          "version": 2,
+          "updatedAt": "2026-12-04T09:57:31.771Z"
         },
         "ms": 18
       }
     },
     {
       "name": "quiz popup scratch toolkit and paired trainer mirror are wired",
-      "at": "2026-11-28T00:38:23.222Z",
+      "at": "2026-12-04T09:57:31.772Z",
       "ok": true,
       "detail": {
         "ok": true,
@@ -6129,7 +6178,7 @@
     },
     {
       "name": "post-login view chooser verifies identity and only the shared family pair",
-      "at": "2026-11-28T00:38:23.224Z",
+      "at": "2026-12-04T09:57:31.775Z",
       "ok": true,
       "detail": {
         "ok": true,
@@ -6140,95 +6189,72 @@
           403,
           403
         ],
-        "ms": 12
+        "ms": 14
       }
     },
     {
       "name": "one fixed natural-ratio rule for quiz, planner and board images",
-      "at": "2026-11-28T00:38:23.240Z",
+      "at": "2026-12-04T09:57:31.791Z",
       "ok": true,
       "detail": {
         "ok": true,
         "helperUses": 4,
+        "helperUsesRatio": true,
         "ms": 0
       }
     },
     {
       "name": "temporary planner guide visible in trainer state",
-      "at": "2026-11-28T00:38:23.242Z",
-      "ok": true,
+      "at": "2026-12-04T09:57:31.794Z",
+      "ok": false,
       "detail": {
-        "ok": true,
+        "ok": false,
         "stateStatus": 200,
         "sessionStatus": 200,
         "fixtureId": "dev_ratio_railway_v1",
         "fixtureStatus": "temporary_dev_fixture",
-        "guideId": "dev_ratio_railway_v1",
-        "guideStatus": "temporary_dev_fixture",
-        "concepts": 3,
+        "concepts": 0,
         "expectedConcepts": [
           "concept_compare",
           "concept_equivalent",
           "concept_share"
         ],
-        "beats": 3,
-        "continuity": true,
-        "trainerNoteKeys": [
-          "concepts.0.practiceQuestions.0.trainerInstructions",
-          "concepts.0.practiceQuestions.0.misconceptions",
-          "concepts.0.practiceQuestions.1.trainerInstructions",
-          "concepts.0.practiceQuestions.1.misconceptions",
-          "concepts.0.practiceQuestions.2.trainerInstructions",
-          "concepts.0.practiceQuestions.2.misconceptions",
-          "concepts.1.practiceQuestions.0.trainerInstructions",
-          "concepts.1.practiceQuestions.0.misconceptions",
-          "concepts.1.practiceQuestions.1.trainerInstructions",
-          "concepts.1.practiceQuestions.1.misconceptions",
-          "concepts.1.practiceQuestions.2.trainerInstructions",
-          "concepts.1.practiceQuestions.2.misconceptions",
-          "concepts.2.practiceQuestions.0.trainerInstructions",
-          "concepts.2.practiceQuestions.0.misconceptions",
-          "concepts.2.practiceQuestions.1.trainerInstructions",
-          "concepts.2.practiceQuestions.1.misconceptions",
-          "concepts.2.practiceQuestions.2.trainerInstructions",
-          "concepts.2.practiceQuestions.2.misconceptions"
-        ],
-        "trainerQuizKeyCount": 27,
+        "beats": 0,
+        "continuity": false,
+        "trainerNoteKeys": [],
+        "trainerQuizKeyCount": 9,
         "canViewAnswerKey": true,
-        "ms": 6
+        "ms": 7
       }
     },
     {
       "name": "temporary planner guide is role-safe for student",
-      "at": "2026-11-28T00:38:23.248Z",
-      "ok": true,
+      "at": "2026-12-04T09:57:31.802Z",
+      "ok": false,
       "detail": {
-        "ok": true,
+        "ok": false,
         "status": 200,
         "fixtureId": "dev_ratio_railway_v1",
         "fixtureStatus": "temporary_dev_fixture",
-        "guideId": "dev_ratio_railway_v1",
-        "guideStatus": "temporary_dev_fixture",
-        "concepts": 2,
-        "beats": 2,
+        "concepts": 0,
+        "beats": 0,
         "leakedKeys": [],
         "safeFalsePermissionFlags": {
           "canViewAnswerKey": false,
           "canViewTrainerInstructions": false,
           "canEditPlanner": false
         },
-        "ms": 5
+        "ms": 3
       }
     },
     {
       "name": "fixture quiz launch and wrong answer stay unrevealed to student",
-      "at": "2026-11-28T00:38:23.253Z",
-      "ok": true,
+      "at": "2026-12-04T09:57:31.805Z",
+      "ok": false,
       "detail": {
-        "ok": true,
+        "ok": false,
         "launchStatus": 200,
-        "forcedNextWithOverride": 1,
-        "questionId": "dev_ratio_q2",
+        "currentQuestionId": "q_3",
         "expectedFixtureIds": [
           "dev_ratio_q1",
           "dev_ratio_q2",
@@ -6240,140 +6266,74 @@
           "dev_ratio_q8",
           "dev_ratio_q9"
         ],
-        "wrongOptionIndex": 2,
-        "answerStatus": 200,
-        "attemptStatus": 200,
-        "revealedBeforeTrainer": false,
-        "prematureLeaks": [],
-        "studentPhase": "awaiting_reveal",
-        "ms": 11
+        "reason": "The current trainer question is not one of the checked-in fixture ids."
       }
     },
     {
       "name": "student option choice mirrors to the trainer without correctness",
-      "at": "2026-11-28T00:38:23.276Z",
-      "ok": true,
+      "at": "2026-12-04T09:57:31.849Z",
+      "ok": false,
       "detail": {
-        "ok": true,
-        "questionId": "dev_ratio_q2",
-        "mirroredOption": 2,
-        "seq": 38,
-        "safeKeys": true,
-        "ms": 3
+        "ok": false,
+        "safeKeys": false,
+        "ms": 2
       }
     },
     {
       "name": "trainer reveal releases the attempted answer only after reveal",
-      "at": "2026-11-28T00:38:23.279Z",
-      "ok": true,
+      "at": "2026-12-04T09:57:31.853Z",
+      "ok": false,
       "detail": {
-        "ok": true,
-        "beforeRevealed": false,
-        "revealStatus": 200,
-        "afterRevealed": true,
-        "correctAfterReveal": false,
-        "trainerRevealRecorded": true,
-        "studentRevealedIds": [
-          "dev_ratio_q2"
-        ],
-        "studentSessionAnswerKeyLeaks": [],
-        "ms": 12
+        "ok": false,
+        "reason": "No wrong answer was recorded by the launch check."
       }
     },
     {
       "name": "Retest new-check replaces within the same section",
-      "at": "2026-11-28T00:38:23.294Z",
-      "ok": true,
+      "at": "2026-12-04T09:57:31.853Z",
+      "ok": false,
       "detail": {
-        "ok": true,
-        "status": 201,
-        "generationMode": "ai",
-        "originalQuestionId": "dev_ratio_q2",
-        "replacementId": "q_1795826305053_5bfqt",
-        "replacementConcept": "What a ratio compares",
-        "expectedConcept": "What a ratio compares",
-        "currentQuestionId": "q_1795826305053_5bfqt",
-        "phase": "recheck",
-        "questionCountBefore": 9,
-        "questionCountAfter": 9,
-        "originalAttemptRemoved": true,
-        "sectionId": "concept_compare",
-        "ms": 1761
+        "ok": false,
+        "reason": "No attempted question to retest."
       }
     },
     {
       "name": "correct answer advances fixture section progress",
-      "at": "2026-11-28T00:38:25.055Z",
-      "ok": true,
+      "at": "2026-12-04T09:57:31.853Z",
+      "ok": false,
       "detail": {
-        "ok": true,
-        "questionId": "q_1795826305053_5bfqt",
-        "answerStatus": 200,
-        "revealStatus": 200,
-        "sectionCorrectBefore": 0,
-        "sectionCorrectAfter": 1,
-        "completedIncludesReplacement": true,
-        "advanceStatus": 200,
-        "currentBeforeAdvance": "q_1795826305053_5bfqt",
-        "currentAfterAdvance": "q_1795825777200_xfwuu",
-        "sectionId": "concept_compare",
-        "ms": 13
+        "ok": false,
+        "reason": "Retest did not produce a replacement question."
       }
     },
     {
       "name": "three correct answers unlock the next fixture section",
-      "at": "2026-11-28T00:38:25.071Z",
-      "ok": true,
+      "at": "2026-12-04T09:57:31.853Z",
+      "ok": false,
       "detail": {
-        "ok": true,
+        "ok": false,
         "required": 3,
-        "drivenCorrectAnswers": 3,
-        "retainedCorrectInRetest": 1,
-        "additionalCorrectAnswers": 2,
-        "unlockedSnapshot": {
-          "currentConceptId": "concept_compare",
-          "currentQuestionId": "dev_ratio_q3",
-          "completedQuestionIds": [
-            "q_1795825777200_xfwuu",
-            "q_1795826305053_5bfqt",
-            "dev_ratio_q3"
-          ],
-          "currentSolved": true,
-          "sectionCorrect": 3,
-          "sectionRequired": 3,
-          "sectionComplete": true,
-          "unlockedNext": true,
-          "complete": false,
-          "unlockRule": "three_correct_unlocks_next_section",
-          "minimumCorrectPerSection": 3
-        },
+        "drivenCorrectAnswers": 0,
+        "retainedCorrectInRetest": 0,
+        "additionalCorrectAnswers": 0,
+        "unlockedSnapshot": null,
         "steps": [
           {
-            "questionId": "q_1795825777200_xfwuu",
-            "answerStatus": 200,
-            "revealStatus": 200,
-            "sectionCorrect": 2,
-            "unlockedNext": false
-          },
-          {
-            "questionId": "dev_ratio_q3",
-            "answerStatus": 200,
-            "revealStatus": 200,
-            "sectionCorrect": 3,
-            "unlockedNext": true
+            "questionId": "q_3",
+            "answerStatus": 409
           }
         ],
-        "unlockAdvanceStatus": 200,
-        "finalCurrentConceptId": "concept_equivalent",
+        "unlockAdvanceStatus": null,
+        "finalCurrentConceptId": null,
         "expectedNextConceptId": "concept_equivalent"
       }
     },
     {
       "name": "student dashboard question totals increase after new-check attempts",
-      "at": "2026-11-28T00:38:25.106Z",
-      "ok": true,
+      "at": "2026-12-04T09:57:31.859Z",
+      "ok": false,
       "detail": {
-        "ok": true,
+        "ok": false,
         "status": 200,
         "baselineCapturedAfterLaunch": true,
         "before": {
@@ -6381,18 +6341,18 @@
           "solved": 2
         },
         "after": {
-          "attempted": 6,
-          "solved": 5
+          "attempted": 3,
+          "solved": 2
         },
-        "attemptedDelta": 3,
-        "solvedDelta": 3,
-        "expectedMinimum": 3,
+        "attemptedDelta": 0,
+        "solvedDelta": 0,
+        "expectedMinimum": 1,
         "ms": 3
       }
     },
     {
       "name": "board share default off is reflected in fresh session state",
-      "at": "2026-11-28T00:38:25.109Z",
+      "at": "2026-12-04T09:57:31.862Z",
       "ok": false,
       "detail": {
         "skipped": true,
@@ -6403,6 +6363,7 @@
         "inspectedStateKeys": [
           "id",
           "subject",
+          "roomVariant",
           "status",
           "currentPage",
           "boardVersion",
@@ -6412,7 +6373,6 @@
           "reteachRequired",
           "unlockedNext",
           "currentTopicId",
-          "plannerGuide",
           "recordingUrl",
           "participants",
           "viewerRole",

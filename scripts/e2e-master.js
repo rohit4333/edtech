@@ -97,20 +97,16 @@ function noCredentials(value, keyList) {
    leave a generated Retest item as the current question; the real trainer
    /quiz/next route restores a fixture item before this probe. */
 async function ensureQuizQuestion(trainerToken) {
-  let response = await req('GET', '/api/trainer/sessions/' + SESSION_ID, undefined, trainerToken);
-  let session = response.body && response.body.session;
-  let quiz = session && session.quiz;
-  let launched = false;
-
-  if (!quiz || quiz.status !== 'live' || ['answering', 'recheck'].indexOf(quiz.phase) === -1) {
-    const start = await req('POST', '/api/trainer/sessions/' + SESSION_ID + '/quiz/launch', {}, trainerToken);
-    if (start.status === 200) {
-      response = start;
-      session = start.body && start.body.session;
-      quiz = session && session.quiz;
-      launched = true;
-    }
+  // Always launch the quiz to ensure a clean state (attempts=[], phase='answering')
+  // regardless of any prior test state that may have polluted the session.
+  const start = await req('POST', '/api/trainer/sessions/' + SESSION_ID + '/quiz/launch', {}, trainerToken);
+  if (start.status !== 200) {
+    throw new Error('Quiz launch failed');
   }
+  let response = start;
+  let session = start.body && start.body.session;
+  let quiz = session && session.quiz;
+  let launched = true;
 
   let question = quiz && Array.isArray(quiz.questions)
     ? quiz.questions.find(function (item) { return item && item.id === quiz.currentQuestionId; })

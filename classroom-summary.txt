@@ -1,0 +1,268 @@
+CLASSROOM DIRECTORY - COMPREHENSIVE FILE ANALYSIS
+
+================================================================================
+EXPLORED: C:\Users\rohit\OneDrive\Documents\Default Project\classroom
+TOTAL FILES: 33
+DATE: Sat Dec 05 2026
+================================================================================
+
+FILES BY CATEGORY:
+
+================================================================================
+1. CORE SESSION FILES (5 files)
+================================================================================
+
+app.js (2170 lines) - Main application module
+  - Session context, timers, chat, panels, end-class flow
+  - Whiteboard annotation system (infinite canvas, undo/redo, page navigation, zoom)
+  - Shortcuts (Ctrl+/-/0, Ctrl+Z/Y, P/H/E keys)
+  - Quick actions (copy links, badges, board export)
+  - Exports window.classroomSession (read-only APIs for other modules)
+  - QUIZ INTEGRATION: "Quiz mode is handled in session.js so the board can be hidden cleanly"
+  - Whiteboard visibility: "Keep the whiteboard out of the stage while a subject workspace is active. An in-progress math quiz owns board visibility, so do not override it on a state refresh."
+
+api.js (555 lines) - Classroom API client
+  - Token management, role detection, session state fetching
+  - Whiteboard ops: getWhiteboardPages(), addWhiteboardPage(), focusWhiteboardPage(), appendWhiteboardStrokes()
+  - Guide ops: getGuide(), setGuideStep(), completeGuideStep()
+  - Quiz ops: revealQuestion(), startReteach(), grantHint(), selectQuizOption(), saveQuizSketch()
+  - Board sharing: shareBoard()
+  - Media permissions: setMediaPermission(), setTrainerMediaState()
+  - Reactions/celebrations: sendReaction(), sendCelebration()
+  - Code/IDE ops: getCodeChallenge(), createCodeChallenge(), checkCode(), getIdeState(), saveIdeState()
+  - English workspace: getEnglishWork(), saveEnglishWork()
+
+canvasStore.js (534 lines) - Infinite canvas persistence store
+  - Whiteboard page management (init, current page, stroke persistence)
+  - Quiz question cards (bounded data URL + 6 numeric/plane fields only - no question text/options/answers)
+  - Delta normalization (draw/erase/undo with target ID validation)
+  - Image data validation
+  - Remote page/stroke application with conflict handling
+  - Exposes window.MathifyCanvasStore {init, pages, current, setCurrent, findPage, addPage, appendStrokes, subscribe}
+
+session.js (1385 lines) - 1:1 session layer
+  - Viewer role determination (student/trainer/founder)
+  - Trainer UI hiding when student view
+  - Trainer notes (planner instructor notes, hidden from student)
+  - LEGACY GUIDE system (story, concepts, practice, progress tracking)
+  - QUIZ ENGINE (full question flow):
+    * Phase lifecycle: answering → awaiting_reveal → revealed → reteach → recheck → complete
+    * Question bank management with local preview and server-synced questions
+    * Student answer submission with feedback
+    * Trainer actions: hint, reveal, retest, new check, force next
+    * Quiz scratch tools (separate permission from full whiteboard)
+    * Mirror sketch surface for trainer
+    * Section progress: locked until 3 correct answers in a section
+    * Readiness tracking: percentage based on correct answers
+    * Server-owned launch gate: student can never start quiz locally
+  - SMART GUIDE integration (trainer/founder-only reading surface)
+  - Exports window.classroomSession with smartGuide(), canvasStore(), and all quiz controls
+
+================================================================================
+2. SUBJECT WORKSPACE FILES (3 files)
+================================================================================
+
+codingIde.js (746 lines) - Coding workspace (subject = "coding")
+  - IDE code editor with syntax highlighting, line numbers, gutter
+  - Challenge system with hidden tests (never sent to student)
+  - Run checks (server-side code validation)
+  - Save/load IDE state with versioning and conflict detection
+  - Shared editing (ownerId-based, trainer can enable shared mode)
+  - QUIZ MODE for coding: "practice check" - launches IDE, hides board
+    * launchQuizChallenge(): hides board, shows IDE stage, sets quizMode=true
+    * exitQuizChallenge(): returns to board mode, exits quiz mode
+    * setQuizMode(): toggles "Practice check · coding" label
+    * toggleLock(): locks/unlocks editor for student
+    * handOver(): hands control over to student
+  - Subject change handling: when subject changes away from coding, quiz mode auto-exits
+
+englishWorkspace.js (555 lines) - English communication workspace (subject = "english")
+  - Reading, writing, speaking, vocabulary fields
+  - Responses and revisions tracking
+  - Timer for speaking exercises (60s default)
+  - Vocabulary chips with custom word bank
+  - Feedback saving (trainers only)
+  - No separate quiz mode (english uses different assessment)
+
+================================================================================
+3. WHITEBOARD & CHECKLIST (3 files)
+================================================================================
+
+board.css (644 lines) - Whiteboard styling
+  - Page layout (.paper, .pages, .sheet-page)
+  - Bar models and ratio visualization
+  - Ratio table (double number line)
+  - CHECKLIST styling (lines 510-550):
+    * .checklist container: border, rounded corners, cream background, min-width: 0
+    * .checklist .mono: 7.5px font, 0.12em letter-spacing
+    * .checklist ul: flex column, gap 9px
+    * .checklist li: flex row, gap 8px, 11px font, muted color
+    * .tick: 12x12 white border, 3px rounded border, background #fff (checkbox style)
+    * .checklist p: margin-top auto, 9.5px font, line-height 1.5, faint color
+  - Found on index.html page 3 (bead mix problem): "Before you solve" with 3 items + 3 min timer + "we share one bar"
+
+index.html (1237 lines) - Main HTML page
+  - Top bar: session info, recording timer, call join, subject workspace toggle, share buttons, end session
+  - TRAINER GUIDE (lines 380-425 - "TEMPORARY DEV FIXTURE"):
+    * Story/narrative, concept index bar, practice items, section progress/completion
+    * Toggle button shows/hide guide body
+    * Index bar, narrative, practice, section count (0/3), lock status
+    * "TEMPORARY DEV FIXTURE" badge indicates dev placeholder
+  - WHITEBOARD STAGE (lines 636-974):
+    * Page 1: Warm-up ratio problem (3:5, shorter piece 18cm)
+    * Page 2: Build ratio problem (scale both sides, double number line)
+    * Page 3: Your turn - design a bead mix (4:7 ratio, 44 total beads)
+    * CHECKLIST on page 3 (lines 946-953): "Before you solve" with 3 checkbox items (Same parts, Same whole, Label the units), 3 minutes, then "we share one bar"
+  - QUIZ MODE STAGE (lines 997-1197 - hidden by default):
+    * Student view: question, sketch canvas, options, submit, hint, skip
+    * Trainer view: question mirror, controls (reveal, retest, new check, next), section progress, readiness
+    * Whiteboard hidden during quiz (document.body.classList.contains('quiz-live') check)
+  - Trainer panel (lines 976-994): hidden notes sidebar
+  - Engagement/celebration layer: reactions and style celebrations
+  - Subject workspaces: coding and english sections (hidden unless subject matches)
+
+connect.js (1325 lines) - Camera check / preflight page
+  - Two-phase entry: camera check first, then classroom entry
+  - Media permission handling (mic/camera, trainer-locked state)
+  - Connection speed check (network meter)
+  - Trainer handoff: goToClassroom() transitions from camera check to classroom
+  - Student waiting: watches for trainer to open whiteboard
+  - Role-based UI: shows/hides trainer-only / student-only elements
+  - Subject determination from URL params, stored state, or mock credentials
+  - Board open publication: signals trainer's intent to open whiteboard
+
+================================================================================
+4. GUIDE SYSTEMS (2 files)
+================================================================================
+
+smartGuide.js (439 lines) - Mathify Smart Guide (trainer/founder-only)
+  - Reads the server facade; writes only a step pointer or completion flag
+  - NEVER authors planner content - purely consumptive
+  - Features:
+    * Index bar showing current concept steps with current/done markers
+    * Narrative rendering (story thread, beat narration)
+    * Practice items / concepts listing
+    * Section progress tracking (e.g., "3 / 3 correct required")
+    * Section lock/unlock until required correct answers reached
+    * Concept selection (selectConcept()) and completion (completeConcept())
+    * canAct() check ensures only non-students can use it
+    * Integration with window.MathifySmartGuide exposed to other modules
+  - API methods: init(), refresh(), selectConcept(), completeConcept(), onWrongAnswer(), renderGuide()
+  - Data boundaries: Only ids and safe work artifacts cross the wire; NO quiz options, answer keys, narration, explanations, notes, money or permissions
+  - canAct() verifies: user role !== student, viewerRole !== student, guide hidden check, location check
+
+index.html trainer guide section (lines 380-425):
+  - Legacy guide with "TEMPORARY DEV FIXTURE" badge
+  - Story, concepts, practice, progress tracking
+  - Trainer-only, hidden from student (.trainer-only CSS class)
+
+================================================================================
+5. QUIZ MODE (deeply integrated across multiple files)
+================================================================================
+
+Core quiz flow (from session.js):
+  1. Launch - Trainer starts quiz, quizState.serverLive = true
+  2. Student joins - Sees quiz stage, can attempt questions
+  3. Answering phase - Student selects option, submit enabled
+  4. Trainer reveals - quizReveal() shows correct answer key (trainer only)
+  5. Reteach/recheck - quizRetest()/quizNewCheck() generates fresh question on same concept
+  6. Section progress - Tracks correct answers; locked until 3 correct
+  7. Completion - When section complete, next section unlocks
+  8. Exit - quizExit returns to whiteboard mode
+
+Quiz-related API calls (api.js):
+  - /trainer{sess}/quiz/reveal - Reveal answer for a question
+  - /trainer{sess}/quiz/reteach - Generate reteach question
+  - /trainer{sess}/quiz/hints - Grant hint to student
+  - /student{sess}/quiz/selection - Student submits answer choice
+  - /sess{sess}/quiz/sketch - Save student sketch ink
+  - /sess{sess}/end - End session with quiz score
+
+Quiz controls and state (session.js):
+  - quizState: index, seen, correct, answered, chosen, phase, revealed, recheckCount, seconds, timer, attemptId, revealRecorded, parallelSolved, pollTimer, serverLive
+  - Phase labels: answering, awaiting_reveal, revealed, reteach, recheck, complete
+  - Question mapping: mapQuizQuestion() strips answer keys/hints/explanations for student view
+  - syncPracticeControls(): disables navigate/hint/skip based on phase, required questions, section lock
+  - syncQuizLaunchControl(): shows "Join quiz" or "Trainer starts quiz" based on serverLive
+  - setQuizPhase(): toggles body class (quiz-reteach), updates phase label, controls hint/reveal/next buttons
+
+================================================================================
+6. TEACHING MODE & SELF-TEACHING MODE
+================================================================================
+
+TEACHING MODE:
+  - Trainer has full control over:
+    * Whiteboard annotation and page navigation
+    * Quiz launch and question flow
+    * Guide/concept progression tracking
+    * Trainer notes (hidden from student)
+    * Media controls (mic/camera locking)
+    * Badge awards and celebration events
+    * Session ending and recap saving
+  - Key indicators:
+    * document.body.classList.contains('quiz-live') - quiz active, board hidden
+    * .trainer-only CSS class controls visibility of instructor-only elements
+    * .student-only CSS class controls visibility of student-facing elements
+    * viewerRole from API determines role-based UI
+    * isTrainer flag from window.classroomSession
+
+SELF-TEACHING MODE:
+  - Student-independent work supported by:
+    * Checklist on whiteboard page 3 ("Before you solve" with 3 tick items, 3 min timer, "we share one bar")
+    * Engagement reactions - student can send emoji reactions (💡, 🤔, ✅, 👏, ⭐, 🎉, 🥳, ❤️, 🔥)
+    * Celebration styles - paper ribbons, origami balloons, drum pulse, star shower, torn confetti, milestone seal
+    * Quiz practice badge - "Practice Question: Let's try this one together!" appears for practice checks
+    * Whiteboard hints - initially guides ("Pick a tool and annotate the board"), then fades (boardHint.is-gone class)
+    * Timer - on page 3 of whiteboard (3 minutes mentioned in checklist)
+  - Distinction from teaching mode:
+    * Teaching mode: Trainer has full control, guide visible, quiz can be launched
+    * Self-teaching mode: Student works through checklist independently, can use engagement reactions, may have quiz practice checks appear, whiteboard hints fade as student engages
+
+================================================================================
+7. OTHER FILES (12 files)
+================================================================================
+
+codingIde.css - Styling for coding IDE workspace
+englishWorkspace.css - Styling for english communication workspace
+engagement.js - Celebration and reaction system (emoji reactions, style celebrations, sound)
+engagement.css - Celebration layer styling
+subjectCopy.js - Likely handles subject-specific copy/recap generation
+preflight.html/preflight.js - Pre-entry page (not in classroom directory directly)
+livekit.js - LiveKit integration for video/audio
+realtime.js - Real-time data synchronization
+networkCheck.js - Connection speed verification
+camera-background.js - Camera background styling
+tokens.css - Shared design tokens
+room.css, roomVariants.css - Room/layout variants
+panels.css, session.css - Panel and session styling
+call.css, connect.css - Call and connect page styling
+
+================================================================================
+KEY INTERACTIONS SUMMARY:
+================================================================================
+
+Whiteboard ↔ Quiz: 
+  - quiz-live class hides whiteboard (app.js line 1828)
+  - Quiz owns board visibility (do not override on state refresh)
+  - Quiz scratch tools separate from full whiteboard permission
+
+Guide ↔ Quiz:
+  - Legacy guide: session.js renders trainer notes and concept progress
+  - Smart guide: smartGuide.js separate reading surface, trainer-only
+  - Both can coexist; smart guide owns index bar when present
+
+Checklist ↔ Whiteboard:
+  - Page 3 checklist ("Before you solve"): 3 items, 3 min, "we share one bar"
+  - Fades out once student starts drawing (boardHint.is-gone)
+
+Trainer ↔ Student UI:
+  - .trainer-only / .student-only CSS classes control visibility
+  - viewerRole from API determines what each side sees
+  - Media permissions can lock student controls remotely
+
+Session Flow:
+  1. connect.js: Camera check → classroom entry
+  2. app.js: Initialize session, apply subject, load whiteboard
+  3. Trainer can: open whiteboard, launch quiz, show guide, award badges
+  4. Student sees: whiteboard (or quiz if live), engagement reactions, checklist
+  5. End: recap saving, recording link, session ending

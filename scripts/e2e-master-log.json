@@ -1,170 +1,163 @@
 {
-  "at": "2026-11-28T00:38:52.437Z",
-  "base": "http://127.0.0.1:4014",
-  "mode": "live",
-  "mutations": false,
+  "at": "2026-12-04T10:40:15.971Z",
+  "base": "http://127.0.0.1:4004",
+  "mode": "mock",
+  "mutations": true,
   "total": 31,
-  "passed": 21,
-  "failed": 0,
-  "skipped": 10,
+  "passed": 0,
+  "failed": 20,
+  "skipped": 11,
   "scenarios": [
     {
       "scenario": "health and public configuration",
-      "at": "2026-11-28T00:38:31.857Z",
-      "ok": true,
-      "mode": "live",
+      "at": "2026-12-04T10:40:15.825Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
-        "ok": true,
-        "mode": "live",
-        "base": "http://127.0.0.1:4014",
-        "ms": 79
+        "ok": false,
+        "mode": "mock",
+        "base": "http://127.0.0.1:4004",
+        "ms": 48
       }
     },
     {
       "scenario": "sign in founder",
-      "at": "2026-11-28T00:38:31.941Z",
-      "ok": true,
-      "mode": "live",
+      "at": "2026-12-04T10:40:15.877Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
-        "ok": true,
-        "status": 200,
-        "role": "founder",
-        "ms": 756
+        "ok": false,
+        "status": 0,
+        "ms": 6
       }
     },
     {
       "scenario": "sign in relationship_manager",
-      "at": "2026-11-28T00:38:32.698Z",
-      "ok": true,
-      "mode": "live",
+      "at": "2026-12-04T10:40:15.883Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
-        "ok": true,
-        "status": 200,
-        "role": "relationship_manager",
-        "ms": 248
+        "ok": false,
+        "status": 0,
+        "ms": 2
       }
     },
     {
       "scenario": "sign in trainer",
-      "at": "2026-11-28T00:38:32.947Z",
-      "ok": true,
-      "mode": "live",
+      "at": "2026-12-04T10:40:15.885Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
-        "ok": true,
-        "status": 200,
-        "role": "trainer",
-        "ms": 228
+        "ok": false,
+        "status": 0,
+        "ms": 1
       }
     },
     {
       "scenario": "sign in student",
-      "at": "2026-11-28T00:38:33.176Z",
-      "ok": true,
-      "mode": "live",
+      "at": "2026-12-04T10:40:15.887Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
-        "ok": true,
-        "status": 200,
-        "role": "student",
-        "ms": 259
+        "ok": false,
+        "status": 0,
+        "ms": 1
       }
     },
     {
       "scenario": "sign in parent",
-      "at": "2026-11-28T00:38:33.436Z",
-      "ok": true,
-      "mode": "live",
+      "at": "2026-12-04T10:40:15.890Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
-        "ok": true,
-        "status": 200,
-        "role": "parent",
-        "ms": 249
+        "ok": false,
+        "status": 0,
+        "ms": 2
       }
     },
     {
       "scenario": "sign in planner",
-      "at": "2026-11-28T00:38:33.685Z",
-      "ok": true,
-      "mode": "live",
+      "at": "2026-12-04T10:40:15.892Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
-        "ok": true,
-        "status": 200,
-        "role": "planner_agent",
-        "ms": 237
+        "ok": false,
+        "status": 0,
+        "ms": 2
       }
     },
     {
       "scenario": "post-login view chooser is server-owned",
-      "at": "2026-11-28T00:38:33.923Z",
-      "ok": true,
-      "mode": "live",
+      "at": "2026-12-04T10:40:15.894Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
-        "ok": true,
-        "parentView": 200,
-        "kidView": 200,
+        "ok": false,
+        "parentView": 0,
+        "kidView": 0,
         "denied": [
-          403,
-          403
+          0,
+          0
         ],
-        "ms": 1863
+        "ms": 9
       }
     },
     {
       "scenario": "demo booking creates a real shared family credential",
-      "at": "2026-11-28T00:38:35.971Z",
-      "ok": true,
-      "mode": "live",
+      "at": "2026-12-04T10:40:15.904Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
-        "ok": true,
-        "status": 201,
-        "demoId": "demo_1795826315974_9831eb",
+        "ok": false,
+        "status": 0,
         "hasCredential": "[redacted]",
-        "ms": 1845
+        "ms": 2
       }
     },
     {
       "scenario": "booked family can sign in and read demo status",
-      "at": "2026-11-28T00:38:37.816Z",
-      "ok": true,
-      "mode": "live",
-      "detail": {
-        "ok": true,
-        "loginStatus": 200,
-        "statusStatus": 200,
-        "noticeStatus": 200,
-        "ms": 1174
-      }
-    },
-    {
-      "scenario": "staff can see the demo queue but never the family password",
-      "at": "2026-11-28T00:38:38.990Z",
-      "ok": true,
-      "mode": "live",
-      "detail": {
-        "ok": true,
-        "queueStatus": 200,
-        "listed": true,
-        "credentialCheckStatus": "[redacted]",
-        "ms": 707
-      }
-    },
-    {
-      "scenario": "public registration creates an active student and a pending trainer",
-      "at": "2026-11-28T00:38:39.697Z",
+      "at": "2026-12-04T10:40:15.907Z",
       "ok": false,
-      "mode": "live",
+      "mode": "mock",
       "detail": {
         "ok": false,
         "skipped": true,
-        "reason": "live run is read-only",
+        "reason": "booking did not produce a credential",
         "ms": 0
       },
       "skipped": true
     },
     {
-      "scenario": "new student sign-in reaches the student dashboard",
-      "at": "2026-11-28T00:38:39.698Z",
+      "scenario": "staff can see the demo queue but never the family password",
+      "at": "2026-12-04T10:40:15.908Z",
       "ok": false,
-      "mode": "live",
+      "mode": "mock",
+      "detail": {
+        "ok": false,
+        "skipped": true,
+        "reason": "booking did not produce a demo",
+        "ms": 0
+      },
+      "skipped": true
+    },
+    {
+      "scenario": "public registration creates an active student and a pending trainer",
+      "at": "2026-12-04T10:40:15.908Z",
+      "ok": false,
+      "mode": "mock",
+      "detail": {
+        "ok": false,
+        "studentStatus": 0,
+        "trainerStatus": 0,
+        "founderDenied": 0,
+        "ms": 6
+      }
+    },
+    {
+      "scenario": "new student sign-in reaches the student dashboard",
+      "at": "2026-12-04T10:40:15.915Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
         "ok": false,
         "skipped": true,
@@ -175,9 +168,9 @@
     },
     {
       "scenario": "trainer uploads KYC documents",
-      "at": "2026-11-28T00:38:39.698Z",
+      "at": "2026-12-04T10:40:15.915Z",
       "ok": false,
-      "mode": "live",
+      "mode": "mock",
       "detail": {
         "ok": false,
         "skipped": true,
@@ -188,9 +181,9 @@
     },
     {
       "scenario": "trainer submits KYC once and founder grants the desk",
-      "at": "2026-11-28T00:38:39.699Z",
+      "at": "2026-12-04T10:40:15.916Z",
       "ok": false,
-      "mode": "live",
+      "mode": "mock",
       "detail": {
         "ok": false,
         "skipped": true,
@@ -201,9 +194,9 @@
     },
     {
       "scenario": "RM can issue only the generated trainer password",
-      "at": "2026-11-28T00:38:39.699Z",
+      "at": "2026-12-04T10:40:15.916Z",
       "ok": false,
-      "mode": "live",
+      "mode": "mock",
       "detail": {
         "ok": false,
         "skipped": true,
@@ -214,163 +207,151 @@
     },
     {
       "scenario": "founder people, pay and audit desks return real data",
-      "at": "2026-11-28T00:38:39.699Z",
-      "ok": true,
-      "mode": "live",
+      "at": "2026-12-04T10:40:15.916Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
-        "ok": true,
-        "trainers": 10,
-        "auditEntries": 50,
-        "founderGratitudeVisible": true,
-        "ms": 2230
+        "ok": false,
+        "ms": 6
       }
     },
     {
       "scenario": "founder gratitude credit is protected from every role",
-      "at": "2026-11-28T00:38:41.931Z",
-      "ok": true,
-      "mode": "live",
+      "at": "2026-12-04T10:40:15.923Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
-        "ok": true,
-        "founderProtected": 400,
-        "rmSettings": 403,
-        "rmSalary": 403,
-        "rmPenalty": 403,
-        "ms": 696
+        "ok": false,
+        "founderProtected": 0,
+        "rmSettings": 0,
+        "rmSalary": 0,
+        "rmPenalty": 0,
+        "ms": 6
       }
     },
     {
       "scenario": "founder-only planner writes stay closed to trainer and agent",
-      "at": "2026-11-28T00:38:42.627Z",
-      "ok": true,
-      "mode": "live",
+      "at": "2026-12-04T10:40:15.930Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
-        "ok": true,
-        "trainerEdit": 403,
-        "trainerRegenerate": 403,
-        "agentMutation": 403,
-        "assigned": 200,
-        "ms": 1599
+        "ok": false,
+        "trainerEdit": 0,
+        "trainerRegenerate": 0,
+        "agentMutation": 0,
+        "assigned": 0,
+        "ms": 5
       }
     },
     {
       "scenario": "manager desk reads pay but cannot mutate founder-owned policy",
-      "at": "2026-11-28T00:38:44.226Z",
-      "ok": true,
-      "mode": "live",
+      "at": "2026-12-04T10:40:15.936Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
-        "ok": true,
-        "dashboard": 200,
-        "dashboardLocked": false,
-        "pay": 200,
-        "sharedRateEdit": 200,
-        "rateSetByRole": "relationship_manager",
-        "lmsDenied": 403,
-        "ms": 2985
+        "ok": false,
+        "dashboard": 0,
+        "pay": 0,
+        "sharedRateEdit": 0,
+        "rateError": "fetch failed",
+        "lmsDenied": 0,
+        "ms": 5
       }
     },
     {
       "scenario": "session state and event stream are role-safe",
-      "at": "2026-11-28T00:38:47.211Z",
-      "ok": true,
-      "mode": "live",
+      "at": "2026-12-04T10:40:15.942Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
-        "ok": true,
-        "studentStatus": 200,
-        "trainerStatus": 200,
-        "events": 49,
-        "ms": 2634
+        "ok": false,
+        "studentStatus": 0,
+        "trainerStatus": 0,
+        "ms": 3
       }
     },
     {
       "scenario": "session clock, handoff and board actions stay trainer-owned",
-      "at": "2026-11-28T00:38:49.845Z",
+      "at": "2026-12-04T10:40:15.945Z",
       "ok": false,
-      "mode": "live",
+      "mode": "mock",
       "detail": {
         "ok": false,
-        "skipped": true,
-        "reason": "live run is read-only",
-        "ms": 0
-      },
-      "skipped": true
-    },
-    {
-      "scenario": "quiz selection stays correctness-free until trainer reveal",
-      "at": "2026-11-28T00:38:49.845Z",
-      "ok": false,
-      "mode": "live",
-      "detail": {
-        "ok": false,
-        "skipped": true,
-        "reason": "live run is read-only",
-        "ms": 0
-      },
-      "skipped": true
-    },
-    {
-      "scenario": "live AI provider chain answers through freelm",
-      "at": "2026-11-28T00:38:49.846Z",
-      "ok": true,
-      "mode": "live",
-      "detail": {
-        "ok": true,
-        "status": 200,
-        "provider": "freelm",
-        "mode": "live",
-        "successes": 2,
-        "attempted": [
-          "gemini",
-          "groq",
-          "cloudflare"
-        ],
-        "ms": 985
+        "heartbeat": 0,
+        "denied": 0,
+        "opened": 0,
+        "share": 0,
+        "ink": 0,
+        "studentInk": 0,
+        "ms": 9
       }
     },
     {
-      "scenario": "live AI probe stays founder-only",
-      "at": "2026-11-28T00:38:50.831Z",
-      "ok": true,
-      "mode": "live",
+      "scenario": "quiz selection stays correctness-free until trainer reveal",
+      "at": "2026-12-04T10:40:15.956Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
-        "ok": true,
-        "anonymous": 401,
-        "student": 403,
-        "ms": 177
+        "error": "Error: Quiz launch failed\n    at ensureQuizQuestion (C:\\Users\\rohit\\OneDrive\\Documents\\Default Project\\scripts\\e2e-master.js:104:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)\n    at async C:\\Users\\rohit\\OneDrive\\Documents\\Default Project\\scripts\\e2e-master.js:566:19\n    at async check (C:\\Users\\rohit\\OneDrive\\Documents\\Default Project\\scripts\\e2e-master.js:63:20)\n    at async main (C:\\Users\\rohit\\OneDrive\\Documents\\Default Project\\scripts\\e2e-master.js:564:3)"
+      }
+    },
+    {
+      "scenario": "live AI provider chain answers through freelm",
+      "at": "2026-12-04T10:40:15.958Z",
+      "ok": false,
+      "mode": "mock",
+      "detail": {
+        "ok": false,
+        "skipped": true,
+        "reason": "mock database disables the live-only provider ping",
+        "ms": 0
+      },
+      "skipped": true
+    },
+    {
+      "scenario": "live AI probe stays founder-only",
+      "at": "2026-12-04T10:40:15.958Z",
+      "ok": false,
+      "mode": "mock",
+      "detail": {
+        "ok": false,
+        "anonymous": 0,
+        "student": 0,
+        "ms": 3
       }
     },
     {
       "scenario": "recording links stay private and bearer-free in listings",
-      "at": "2026-11-28T00:38:51.008Z",
-      "ok": true,
-      "mode": "live",
+      "at": "2026-12-04T10:40:15.961Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
-        "ok": true,
-        "trainer": 200,
-        "anonymous": 401,
+        "ok": false,
+        "trainer": 0,
+        "anonymous": 0,
         "readyRecordings": 0,
         "bearerFreeUrls": 0,
-        "ms": 509
+        "ms": 5
       }
     },
     {
       "scenario": "recording controls refuse every non-trainer role",
-      "at": "2026-11-28T00:38:51.517Z",
-      "ok": true,
-      "mode": "live",
+      "at": "2026-12-04T10:40:15.966Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
-        "ok": true,
-        "student": 403,
-        "founder": 403,
-        "relationshipManager": 403,
-        "ms": 541
+        "ok": false,
+        "student": 0,
+        "founder": 0,
+        "relationshipManager": 0,
+        "ms": 4
       }
     },
     {
       "scenario": "real egress start not exercised by automated probe",
-      "at": "2026-11-28T00:38:52.058Z",
+      "at": "2026-12-04T10:40:15.970Z",
       "ok": false,
-      "mode": "live",
+      "mode": "mock",
       "detail": {
         "ok": false,
         "skipped": true,
@@ -380,24 +361,22 @@
     },
     {
       "scenario": "live database reads use Supabase without service-role disclosure",
-      "at": "2026-11-28T00:38:52.059Z",
-      "ok": true,
-      "mode": "live",
+      "at": "2026-12-04T10:40:15.970Z",
+      "ok": false,
+      "mode": "mock",
       "detail": {
-        "ok": true,
-        "database": "supabase",
-        "configured": true,
-        "publicKeyAvailable": true,
-        "serviceRoleDisclosed": false,
-        "trainers": 10,
-        "ms": 376
-      }
+        "ok": false,
+        "skipped": true,
+        "reason": "mock mode has no live database",
+        "ms": 0
+      },
+      "skipped": true
     },
     {
       "scenario": "Razorpay and WhatsApp are honestly skipped",
-      "at": "2026-11-28T00:38:52.436Z",
+      "at": "2026-12-04T10:40:15.971Z",
       "ok": false,
-      "mode": "live",
+      "mode": "mock",
       "detail": {
         "ok": false,
         "skipped": true,
@@ -407,9 +386,9 @@
     },
     {
       "scenario": "signed native wrappers remain blocked on this Windows runner",
-      "at": "2026-11-28T00:38:52.437Z",
+      "at": "2026-12-04T10:40:15.971Z",
       "ok": false,
-      "mode": "live",
+      "mode": "mock",
       "detail": {
         "ok": false,
         "skipped": true,

@@ -499,7 +499,13 @@
   var board = $('.board');
   var quizLaunch = $('#quizLaunch');
   var quizExit = $('#quizExit');
-  var quizQuestion = $('#quizQuestion');
+  var quizThresholdSelector = $('#quizThresholdSelector');
+  var quizThresholdRadios = $$('input[name="quizThreshold"]', quizThresholdSelector);
+  var trainerQuizThreshold = 3; /* default, overridden by selector */
+  var teachingMode = 'guide'; /* 'guide' or 'self_teaching', persisted per session */
+  var teachingModeToggle = $('#teachingModeToggle');
+  var teachingModeDisplay = $('#teachingModeDisplay');
+  var modeChangeTimeout = null;
   var quizQuestionImage = $('#quizQuestionImage');
   var quizStudentName = $('#quizStudentName');
   var quizSketchSurface = $('#quizSketchSurface');
@@ -1019,6 +1025,29 @@
       });
   }
 
+  /* Apply teaching mode to the UI:
+     - 'guide': Trainer Guide visible to trainer and students (when enabled)
+     - 'self_teaching': Whiteboard primary, Guide hidden from students, state preserved */
+  function applyTeachingMode(mode) {
+    if (mode === 'self_teaching') {
+      /* Hide Guide from students; trainer keeps access if desired */
+      if (studentView) {
+        var guideEl = document.getElementById('trainerGuide');
+        if (guideEl) guideEl.hidden = true;
+      }
+      document.body.classList.add('self-teaching-mode');
+      document.body.classList.remove('guide-mode');
+    } else {
+      /* Guide Mode */
+      if (studentView) {
+        var guideEl = document.getElementById('trainerGuide');
+        if (guideEl) guideEl.hidden = false;
+      }
+      document.body.classList.add('guide-mode');
+      document.body.classList.remove('self-teaching-mode');
+    }
+  }
+
   function quizImageSource(value) {
     if (!value) return '';
     var source =
@@ -1132,6 +1161,7 @@
     if (isTrainer) {
       return apiRequest('/trainer/sessions/' + encodeURIComponent(sessionId) + '/quiz/launch', {
         method: 'POST',
+        body: { threshold: trainerQuizThreshold }
       })
         .then(function (data) {
           return syncQuizFromServer(data && data.session);
@@ -1248,6 +1278,149 @@
     }
     quizLaunch.disabled = !quizState.serverLive;
     quizLaunch.textContent = quizState.serverLive ? 'Join quiz' : 'Trainer starts quiz';
+  }
+
+  /* Teaching mode toggle: Guide Mode <-> Self-Teaching Mode */
+  if (teachingModeToggle) {
+    // Initialize display from server state (will be set after session load)
+    function updateTeachingModeDisplay() {
+      teachingModeDisplay.textContent = teachingMode === 'guide' ? 'Guide Mode' : 'Self-Teaching Mode';
+      teachingModeToggle.setAttribute('aria-label', teachingMode === 'guide'
+        ? 'Switch to Self-Teaching Mode'
+        : 'Switch to Guide Mode');
+    }
+
+    teachingModeToggle.addEventListener('click', function () {
+      /* Only trainer can change mode - check via API access */
+      if (isTrainer) {
+        toggleTeachingMode();
+      }
+    });
+
+    teachingModeToggle.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if (isTrainer) {
+          toggleTeachingMode();
+        }
+      }
+    });
+  }
+
+  function toggleTeachingMode() {
+    /* Cycle between guide and self_teaching */
+    teachingMode = teachingMode === 'guide' ? 'self_teaching' : 'guide';
+    updateTeachingModeDisplay();
+
+    /* Send mode change to server */
+    if (sessionId && hasApiAccess()) {
+      clearTimeout(modeChangeTimeout);
+      modeChangeTimeout = setTimeout(function () {
+        fetch('/trainer/sessions/' + encodeURIComponent(sessionId) + '/teaching-mode', {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ mode: teachingMode })
+        })
+        .then(function (response) {
+          if (!response.ok) throw new Error('Network error');
+          return response.json();
+        })
+        .then(function (data) {
+          /* Server responds with updated session state */
+          if (data && data.session) {
+            syncQuizFromServer(data.session);
+          }
+        })
+        .catch(function (error) {
+          console.error('Teaching mode change error:', error);
+          /* Revert local state on failure */
+          teachingMode = teachingMode === 'guide' ? 'self_teaching' : 'guide';
+          updateTeachingModeDisplay();
+        });
+      }, 100);
+    }
+  }
+
+  /* Threshold selector UI: trainer selects 2 or 3 correct answers to pass */
+  if (quizThresholdSelector) {
+    quizThresholdRadios.forEach(function (radio) {
+      radio.addEventListener('change', function () {
+        trainerQuizThreshold = Number(radio.value);
+      });
+    });
+
+    document.getElementById('thresholdCancel').addEventListener('click', function () {
+      quizThresholdSelector.hidden = true;
+      syncQuizLaunchControl();
+    });
+
+    document.getElementById('thresholdStart').addEventListener('click', function () {
+      var selected = document.querySelector('input[name="quizThreshold"]:checked');
+      if (selected) {
+        trainerQuizThreshold = Number(selected.value);
+        quizThresholdSelector.hidden = true;
+        launchQuizWithThreshold();
+      }
+    });
+  }
+
+  function launchQuizWithThreshold() {
+    /* Hide whiteboard and show quiz, sending threshold to server */
+    if (!quizStage || document.body.classList.contains('quiz-live')) return false;
+    if (studentView && !quizState.serverLive && !(options && options.remote === true)) {
+      toast('Your trainer starts the quiz.');
+      syncQuizLaunchControl();
+      return false;
+    }
+    if (!subjectQuizPreflight()) return false;
+    setNotes(false);
+    closeSheet();
+    initRealtime();
+    document.body.classList.add('quiz-live');
+    if (board) {
+      board.hidden = true;
+      board.setAttribute('aria-hidden', 'true');
+    }
+    [document.getElementById('codingStage'), document.getElementById('englishStage')].forEach(
+      function (panel) {
+        if (!panel) return;
+        panel.hidden = true;
+        panel.setAttribute('aria-hidden', 'true');
+      }
+    );
+    quizStage.hidden = false;
+
+    if (!resume) {
+      questions = baseQuestions.map(function (question) {
+        return Object.assign({}, question, { options: question.options.slice() });
+      });
+      quizState.index = 0;
+      quizState.seen = 0;
+      quizState.correct = 0;
+      quizState.answered = false;
+      quizState.chosen = null;
+      quizState.revealed = false;
+      quizState.recheckCount = 0;
+    }
+    renderQuiz();
+    startQuizClock();
+    startQuestionSync();
+    if (!resume) {
+      syncLaunchWithServer();
+      toast(
+        studentView
+          ? 'Quiz launched · whiteboard hidden.'
+          : 'Quiz launched · trainer controls ready.'
+      );
+      var first = $('button', quizOptions);
+      if (first)
+        setTimeout(function () {
+          first.focus();
+        }, 30);
+    }
+    return true;
   }
 
   function setTrainerActions() {
@@ -2273,7 +2446,18 @@
     toast('Back to the ' + backLabel + ' · quiz responses saved.');
   }
 
-  quizLaunch && quizLaunch.addEventListener('click', launchQuiz);
+  quizLaunch && quizLaunch.addEventListener('click', function () {
+    if (!studentView) {
+      /* Show threshold selector for trainer */
+      quizThresholdSelector.hidden = false;
+      // Reset radios to default (3)
+      quizThresholdRadios.forEach(function (radio) {
+        radio.checked = radio.value === String(trainerQuizThreshold);
+      });
+    } else {
+      launchQuiz();
+    }
+  });
   quizExit && quizExit.addEventListener('click', exitQuiz);
   quizReveal && quizReveal.addEventListener('click', revealQuizAnswer);
   quizPushBoard && quizPushBoard.addEventListener('click', pushQuizQuestionToBoard);
@@ -2529,6 +2713,14 @@
       refreshGuide();
       if (event.event === 'quiz.completed') toast('Quiz complete.');
       else toast('Quiz ended with the class.');
+    } else if (event.event === 'teaching.mode.changed') {
+      /* Server-synced teaching mode change - update local state */
+      if (event.payload && event.payload.mode) {
+        teachingMode = event.payload.mode;
+        updateTeachingModeDisplay();
+        /* Apply mode-appropriate UI changes */
+        applyTeachingMode(teachingMode);
+      }
     } else if (event.event === 'quiz.reteach.started' && studentView && quizLive()) {
       setFeedback('Your trainer is preparing a new check.', 'is-waiting');
       refreshGuide();
