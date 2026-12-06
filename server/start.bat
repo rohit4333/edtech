@@ -25,10 +25,15 @@ rem   SKIP_SEED=false
 rem   SKIP_MIGRATIONS=false
 rem   SKIP_LISTEN=false
 rem 
+rem Determine mode early
+set DATABASE_MODE=%DATABASE_MODE%
+if "%DATABASE_MODE%"=="" set DATABASE_MODE=mock
+
 rem Load from .env file if environment variables not already set
+rem .env is resolved relative to this batch file directory, not caller's CWD
 if defined SUPABASE_URL goto env_loaded
-if exist .env (
-  for /f "tokens=1* delims==" %%a in (.env) do (
+if exist "%~dp0.env" (
+  for /f "tokens=1* delims==" %%a in ("%~dp0.env") do (
     set %%a=%%b
   )
 )
@@ -37,14 +42,17 @@ rem -- Derive command-line args from environment variables (avoids %10% ambiguit
 set DATABASE_MODE=%DATABASE_MODE%
 if "%DATABASE_MODE%"=="" set DATABASE_MODE=mock
 
-set SUPABASE_URL=%SUPABASE_URL%
-if "%SUPABASE_URL%"=="" goto env_error
-
-set SUPABASE_PUBLISHABLE_KEY=%SUPABASE_PUBLISHABLE_KEY%
-if "%SUPABASE_PUBLISHABLE_KEY%"=="" goto env_error
-
-set SUPABASE_SECRET_KEY=%SUPABASE_SECRET_KEY%
-if "%SUPABASE_SECRET_KEY%"=="" goto env_error
+rem -- Supabase credentials required only in supabase mode
+if "%DATABASE_MODE%"=="supabase" (
+  if "%SUPABASE_URL%"=="" goto env_error
+  if "%SUPABASE_PUBLISHABLE_KEY%"=="" goto env_error
+  if "%SUPABASE_SECRET_KEY%"=="" goto env_error
+) else (
+  rem In mock mode, clear any stale supabase vars
+  set SUPABASE_URL=
+  set SUPABASE_PUBLISHABLE_KEY=
+  set SUPABASE_SECRET_KEY=
+)
 
 set PORT=%PORT%
 if "%PORT%"=="" set PORT=4000

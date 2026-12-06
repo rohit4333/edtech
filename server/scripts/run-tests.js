@@ -64,6 +64,7 @@ const suites = [
   'tests/unifiedCanvas.test.js',
   'tests/roomVariants.test.js',
   'tests/asyncLoginRehash.test.js',
+  'tests/quizRoundRegression.test.js',
   'tests/alternateAiProviders.test.js',
   'tests/livekitEgress.test.js',
   'tests/livekitWebhooks.test.js',

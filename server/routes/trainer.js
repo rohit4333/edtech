@@ -1068,6 +1068,9 @@ router.post('/sessions/:sessionId/quiz/retry', auth.loadSession, async function 
     }
 
     session.topicStates = session.topicStates || {};
+    // Increment activeRoundId atomically for the new retry round
+    session.activeRoundId = (session.activeRoundId || 0) + 1;
+
     // Reset topic state to Quiz Pending
     session.topicStates[topicId] = {
       status: 'Quiz Pending',
