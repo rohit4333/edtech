@@ -151,6 +151,20 @@ router.post('/sessions/:sessionId/quiz/answers', auth.loadSession, async functio
      - Otherwise, reject duplicate submissions within the same round. */
   const isRetryRound = session.topicStates && session.topicStates[session.activeTopicId] && session.topicStates[session.activeTopicId].status === 'Quiz Pending';
 
+  
+  /* Retry round increment */
+  router.post("/sessions/:sessionId/quiz/retry", auth.loadSession, async function (req, res, next) {
+    /* Increment activeRoundId atomically for the new retry round */
+    if (req.sessionRecord.activeRoundId === undefined || req.sessionRecord.activeRoundId === null) {
+      req.sessionRecord.activeRoundId = 1;
+    } else {
+      req.sessionRecord.activeRoundId = req.sessionRecord.activeRoundId + 1;
+    }
+    /* Preserve previous attempts for history */
+    /* Student attempts will use the new activeRoundId below */
+    next();
+  });
+
   const alreadyAnswered = session.quiz.attempts.some(function (item) {
     return item.questionId === question.id && !isRetryRound;
   });
